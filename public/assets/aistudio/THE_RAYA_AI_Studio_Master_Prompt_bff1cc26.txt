@@ -1,0 +1,627 @@
+THE RAYA — COMPLETE INTERNATIONAL EXPORT WEBSITE & BUSINESS MANAGEMENT SYSTEM
+
+PROJECT OVERVIEW
+
+Build a complete, production-ready, premium international export website
+and business management platform for THE RAYA, a Pakistani Himalayan
+Pink Salt export brand.
+
+THE RAYA exports premium Himalayan Pink Salt products from Pakistan to
+international markets, serving importers, distributors, wholesalers,
+retailers, food businesses, and private-label brands.
+
+This is not a basic ecommerce template or a simple landing page. Build a
+complete responsive export company website with: 1. Fully developed
+public-facing website. 2. Complete multi-page website architecture. 3.
+Powerful and functional admin dashboard. 4. Product and inventory
+management. 5. International B2B quotation and inquiry management. 6.
+Export and shipping information management. 7. Content management
+system. 8. Website customization and redesign controls. 9. Secure
+authentication and database. 10. WordPress-style hosting installation
+wizard. 11. Production-ready deployment and documentation.
+
+------------------------------------------------------------------------
+
+PART 1 — DESIGN REFERENCES (CRITICAL)
+
+Two reference images are provided separately.
+
+Reference Image 1 — Official THE RAYA Logo
+
+This is the FINAL and OFFICIAL brand logo. Use this exact logo
+throughout the project.
+
+Do not redesign the logo, generate another logo, change its typography,
+mountain emblem, Urdu lettering, or original design.
+
+Use the provided logo asset in the header, footer, admin login screen,
+installation screen, catalogue, and other appropriate locations.
+
+For the website header, create a properly proportioned horizontal logo
+presentation without distorting the original artwork. If needed, create
+a transparent-background derivative while preserving the original
+design.
+
+Reference Image 2 — Website Design Reference
+
+Use this image as the primary visual reference for the entire website.
+
+Rebuild its design language and layout using real responsive
+components: - Elegant premium white background. - Soft blush-pink
+sections. - Rose-pink accents. - Sophisticated serif headings. - Minimal
+sans-serif body typography. - Subtle shadows and fine borders. - Premium
+editorial photography. - Generous whitespace. - Minimal icons. -
+Consistent spacing and section transitions.
+
+The homepage should closely follow the reference layout and aesthetic.
+Do not use the screenshot as a background. Recreate each section with
+real components.
+
+Use imagery consistent with the reference: Himalayan mountains, pink
+salt crystals, salt bowls, chunks, granules, blocks, lamps, salt mines,
+and export shipping. Use provided image assets where available.
+Otherwise create or source visually consistent high-quality images. Do
+not use unrelated stock imagery.
+
+------------------------------------------------------------------------
+
+PART 2 — BRAND IDENTITY
+
+Brand: THE RAYA Product Category: Himalayan Pink Salt Country of Origin:
+Pakistan Positioning: Premium International Export Brand Tagline: PURE
+ORIGINS. GLOBAL QUALITY.
+
+Suggested visual palette: - Deep Burgundy: #6E202A - Rose Gold:
+#BD7770 - Dusty Pink: #D98594 - Soft Blush: #FAF2F1 - Warm White:
+#FFFFFF - Charcoal: #292426 - Muted Grey: #777174
+
+Use the official logo’s actual colors as the primary brand reference.
+
+Typography: - Headings: Elegant editorial serif. - Body: Clean modern
+sans-serif. - Buttons and navigation: Minimal, refined typography.
+
+The website must look like an established premium international company.
+Avoid excessive gradients, neon colors, unnecessary animations, crowded
+layouts, generic ecommerce templates, oversized icons, excessive rounded
+cards, and inconsistent typography.
+
+------------------------------------------------------------------------
+
+PART 3 — COMPLETE HOMEPAGE
+
+Build the homepage in the visual direction and section order of the
+supplied website reference.
+
+1. Announcement Bar
+
+A slim announcement bar with configurable messages, such as: - Exporting
+100% Natural Himalayan Pink Salt from Pakistan to the World. -
+International Export Inquiries Welcome. - Premium Quality and Custom
+Packaging.
+
+Manage announcements from admin.
+
+2. Main Navigation
+
+Left: Official THE RAYA horizontal logo. Center: - Home - About Us -
+Products - Why Pink Salt - Export - Resources - Contact Us
+
+Right: - Language selector. - Get a Quote button.
+
+Products and Resources have elegant dropdowns. Navigation must be
+responsive with a mobile menu.
+
+3. Hero Section
+
+Left: Small label: 100% NATURAL | PREMIUM QUALITY Main heading: Pakistan
+Pink Salt Secondary heading: Pure. Natural. Powerful. Description: We
+export premium quality Himalayan Pink Salt from Pakistan to the world
+with trust, quality and integrity. Buttons: Explore Products; Get a
+Quote. Supporting highlights: Proudly From Pakistan; Worldwide Shipping;
+Secure Packaging.
+
+Right: Premium imagery featuring Himalayan pink salt, a wooden bowl,
+salt crystals, Himalayan mountains and natural salt formations.
+
+4. Quality Highlights
+
+A horizontal feature strip: - 100% Natural - Rich in Minerals - Lab
+Tested - Hygienically Processed - Custom Packaging - Competitive Pricing
+
+Use minimal icons and short supporting text. Do not make unsupported
+medical or health claims.
+
+5. Products Section
+
+Heading: Premium Pink Salt Range.
+
+Initial categories: 1. Pink Salt Chunks 2. Pink Salt Fine 3. Pink Salt
+Granules 4. Pink Salt Blocks 5. Himalayan Salt Lamps 6. Pink Salt Edible
+
+Each product card includes image, name, short description, available
+grades/specifications, and View Details link. Add View All Products.
+Products must be database-driven and manageable through admin.
+
+6. Export Solutions
+
+Heading: Delivering Quality to 40+ Countries Worldwide.
+
+Use a premium cargo ship image. Supporting content: - Bulk Orders &
+Wholesale Supply - Custom Packaging & Private Label - Export
+Documentation Support - Flexible Payment Terms
+
+Add Export Information button. Include a certifications panel. Only
+display certificates actually uploaded and verified by the
+administrator. Never invent certificates, numbers, or approvals. Any
+export-country statistics must be real and editable.
+
+7. Why Pink Salt
+
+Heading: Nature’s Gift Packed with Minerals.
+
+Display mineral information such as calcium, iron, magnesium, potassium
+and other naturally occurring minerals. Numerical values must come from
+actual laboratory analysis. Avoid unverified health claims.
+
+8. From Mine to Your Table
+
+Elegant horizontal process timeline: 1. Sourced from Himalayan Mines 2.
+Carefully Mined 3. Washed & Purified 4. Dried 5. Quality Checked 6.
+Packed with Care 7. Delivered Worldwide
+
+Use line icons and subtle connecting lines.
+
+9. About THE RAYA Preview
+
+Introduce Pakistani origin, Himalayan Pink Salt sourcing, quality
+commitment, product range and international export focus. Use authentic
+salt mine imagery and a Learn More button.
+
+10. Why Choose THE RAYA
+
+Feature grid: - Consistent Product Quality - Custom Packaging - Bulk
+Export Capability - Buyer-Focused Service - Quality Documentation -
+International Shipping Support
+
+11. Customer Testimonials
+
+Create a premium testimonial slider with customer name, company,
+country, testimonial and rating only where genuinely provided. Admin can
+add, edit, publish and remove testimonials. Never present fabricated
+reviews as real. Use clearly marked sample content only during
+development.
+
+12. Global Reach
+
+Create a beautiful world map with highlighted destination countries,
+export destination information, shipping methods and buyer support.
+Countries and statistics must be editable and based on actual business
+information.
+
+13. Latest Insights & Updates
+
+Three premium article cards with image, category, title, short
+description, published date and Read More. Add View All Articles.
+
+14. Newsletter
+
+Heading: Let’s Build a Healthy Business Together. Email subscription
+form connected to database with subscription management in admin.
+
+15. Trusted Partners
+
+Monochrome logo strip for verified business partners only. Use
+authorized partner logos.
+
+16. Complete Footer
+
+Four columns: 1. Official THE RAYA logo, brand description and social
+links. 2. Quick Links. 3. Products. 4. Export Information and Contact
+Details.
+
+Bottom links: Copyright, Privacy Policy, Terms & Conditions, Cookie
+Policy. Include configurable floating WhatsApp button.
+
+------------------------------------------------------------------------
+
+PART 4 — ALL WEBSITE PAGES
+
+Every page must share the homepage design system, header, footer,
+typography, spacing, and responsive behavior.
+
+Create:
+
+A. About Us
+
+Company introduction, brand story, Pakistan origin, sourcing and
+production, quality commitment, mission, vision, reasons to choose THE
+RAYA, and buyer CTA.
+
+B. Products
+
+Database-driven product listing, category filters, search, sorting,
+product cards, specifications and inquiry buttons.
+
+C. Individual Product Details
+
+Dynamic product pages with: - Product gallery. - Name and description. -
+Grades and sizes. - Variations where relevant. - Specifications. -
+Packaging options. - Applications. - MOQ when configured. - Downloadable
+specification sheet. - Request a Quote. - Related products.
+
+All details managed by admin.
+
+D. Why Pink Salt
+
+Himalayan Pink Salt origin, natural formation, mineral composition,
+applications, quality and processing, FAQs. Avoid unverified health
+claims.
+
+E. Export Information
+
+Countries served, export capabilities, bulk order process, packaging,
+private label, shipping methods, documentation support, buyer
+onboarding, export inquiry form.
+
+F. Packaging & Private Label
+
+Retail, wholesale and bulk packaging; custom branding; private-label
+solutions; packaging sizes; buyer customization inquiry. Include
+attractive packaging mockups.
+
+G. Quality & Certifications
+
+Quality control, laboratory testing, product specifications, available
+certificates and downloadable verified documents. Only show actual
+uploaded certificates.
+
+H. Resources / Blog
+
+Blog listing with categories, search, article cards and pagination. Each
+article has an SEO-friendly URL and detail page.
+
+I. Contact Us
+
+Contact form, email, phone, WhatsApp, business address, inquiry category
+and configurable map.
+
+J. Request a Quote
+
+Professional B2B form fields: - Full Name - Company Name - Business
+Email - Phone / WhatsApp - Country - Product Required - Product Grade -
+Quantity Required - Packaging Requirements - Private Label Requirement -
+Shipping Destination - Additional Message
+
+On submission: - Validate input and protect against spam. - Save inquiry
+to database. - Generate unique inquiry reference. - Display success
+confirmation. - Notify administrator. - Send buyer confirmation email if
+email delivery is configured. - Show inquiry in admin CRM.
+
+K. Additional Pages
+
+FAQ, Privacy Policy, Terms & Conditions, Shipping & Delivery, Cookie
+Policy and custom 404 page.
+
+All page content must be editable through admin.
+
+------------------------------------------------------------------------
+
+PART 5 — COMPLETE ADMIN PANEL
+
+Build a secure, fully functional admin dashboard at /admin. Use a
+premium minimalist interface consistent with THE RAYA. Include
+collapsible sidebar, clean typography, useful statistics and responsive
+layout.
+
+Dashboard
+
+Show real database data: - Total Products - Total Inquiries - New
+Inquiries - Pending Quotes - Published Articles - Newsletter
+Subscribers - Recent Activity - Recent Inquiries - Product Performance
+
+1. Website Content Management
+
+Manage homepage hero, announcement bar, sections, headings,
+descriptions, images, CTA buttons, feature strips, export sections,
+testimonials, statistics, newsletter, footer and navigation. Changes
+must persist and reflect on the public website.
+
+2. Website Design Customizer
+
+Allow authorized admins to change: - Brand colors and typography. -
+Heading sizes. - Section spacing and container widths. - Buttons and
+border styles. - Section backgrounds. - Images. - Enable/disable
+sections. - Reorder homepage sections. - Desktop, tablet and mobile
+layout settings where appropriate.
+
+Include live preview, Save Draft, Preview Changes, Publish Changes and
+Restore Previous Version. Prevent design changes from breaking
+responsiveness. Keep revision history and rollback.
+
+3. Page Builder
+
+Section-based page builder with add, remove, duplicate, reorder, edit
+content, replace images, change layout, desktop/tablet/mobile preview,
+save draft and publish. Provide reusable section templates.
+
+4. Product Management
+
+Full CRUD: add, edit, delete, publish/unpublish products; manage images,
+galleries, categories, descriptions, specifications, grades, packaging,
+MOQ, documents and SEO metadata. Include category management.
+
+5. Inquiry & CRM
+
+View/search/filter inquiries by country, product and date. View buyer
+details, add internal notes, assign team members, change status, export
+CSV, archive/delete, and maintain history/timestamps.
+
+Statuses: - New - Contacted - Qualified - Quotation Sent - Negotiation -
+Won - Lost
+
+6. Quotation Management
+
+Create quotations with products, quantities, unit prices, packaging
+charges, shipping charges, payment terms and validity. Generate
+professional PDF quotations, download and email them. Sending a quote
+must not automatically confirm an order.
+
+7. Export Management
+
+Manage export destinations, shipping information, packaging options,
+MOQ, payment terms and export documents.
+
+8. Media Library
+
+Upload and manage images/PDFs, organize folders, search, preview,
+replace and delete files, and copy media URLs. Validate file types and
+sizes.
+
+9. Blog Management
+
+Create/edit/publish/unpublish articles; manage categories, featured
+images, SEO title, meta description, slugs and scheduled publishing if
+supported.
+
+10. Certifications Management
+
+Upload/manage genuine ISO, HACCP, Halal certificates, lab reports,
+product specification sheets and other documents. Include title, issuing
+organization, issue date, expiry date and file. Never generate fake
+certificates.
+
+11. Newsletter
+
+View/search subscribers, export CSV, manage subscription status and
+unsubscribe handling.
+
+12. Users & Roles
+
+Roles: Super Admin, Administrator, Content Manager and Sales Manager.
+Implement configurable permissions and server-side authorization.
+
+13. Website Settings
+
+Manage website title, logo, favicon, contact details, business email,
+phone, WhatsApp, social links, default language, currency display, SEO
+defaults, analytics IDs, SMTP settings and maintenance mode. Never
+expose secrets in frontend code.
+
+14. SEO
+
+Manage page titles, meta descriptions, canonical URLs, Open Graph
+images, social metadata, XML sitemap, robots.txt, SEO-friendly URLs and
+structured data where appropriate. Include product and blog SEO.
+
+15. Security & Activity Logs
+
+Admin login history, failed login attempts, activity log, password
+management, secure sessions, CSRF protection, rate limiting, input
+validation, secure file uploads, backups and recovery.
+
+------------------------------------------------------------------------
+
+PART 6 — WORDPRESS-STYLE HOSTING INSTALLER
+
+This is a critical requirement. Build a genuine installation system, not
+a simulated wizard.
+
+Target conventional cPanel/shared hosting with: - PHP 8.2 or newer. -
+MySQL 8 or compatible MariaDB. - Apache. - SSL support. - .htaccess
+support.
+
+Recommended architecture: - React frontend production build. - PHP REST
+API backend. - MySQL database. - Secure server-side authentication. -
+Static frontend assets served by Apache.
+
+Organize frontend, backend, migrations, uploads and configuration
+clearly.
+
+If choosing a different architecture, provide a real tested deployment
+path and clearly state hosting requirements. Never claim compatibility
+with an environment that cannot run the selected backend.
+
+Installation Wizard
+
+When the project is uploaded and not configured, visiting the domain
+should start the installer.
+
+Step 1 — Welcome
+
+THE RAYA Installation Wizard with requirements and process overview.
+
+Step 2 — Server Requirements
+
+Automatically check PHP version, required extensions, MySQL
+availability, directory permissions, upload permissions, configuration
+permissions, writable storage and SSL availability. Display pass/fail
+indicators and clear fixes.
+
+Step 3 — Database Configuration
+
+Fields: database host, database name, username, password and port. Test
+the connection securely.
+
+Step 4 — Website Configuration
+
+Fields: website name, URL, admin email, timezone and default language.
+
+Step 5 — Create Administrator
+
+Fields: full name, email, password and confirm password. Create the
+initial Super Admin securely.
+
+Step 6 — Installation
+
+Create database tables, run migrations, seed default settings and
+product categories, create permissions, create administrator and storage
+directories.
+
+Step 7 — Finish
+
+Provide Visit Website and Open Admin Dashboard links.
+
+After installation: - Create a secure installation lock. - Disable
+public installer access. - Prevent reinstallation without an explicit
+secure recovery procedure. - Protect database credentials. - Never
+expose secrets in browser responses.
+
+Hosting Documentation
+
+Create INSTALLATION.md and HOSTING-GUIDE.md.
+
+Explain: 1. Domain and hosting purchase/configuration. 2. DNS
+configuration. 3. Creating MySQL database in cPanel. 4. Uploading
+project files. 5. Configuring document root. 6. Running installation
+wizard. 7. Configuring SSL. 8. Configuring SMTP. 9. File permissions.
+10. Backups. 11. Updates. 12. Troubleshooting.
+
+Include production build and deployment instructions. Do not assume
+uploading a React development project to public_html makes it
+production-ready.
+
+------------------------------------------------------------------------
+
+PART 7 — DATABASE & BACKEND
+
+Build a properly structured relational database with migrations.
+
+Include tables/entities for: - Admin Users - Roles - Permissions -
+Products - Product Categories - Product Images - Product
+Specifications - Product Documents - Inquiries - Inquiry Notes -
+Quotations - Quotation Items - Blog Posts - Blog Categories -
+Testimonials - Certifications - Export Destinations - Packaging
+Options - Media Files - Newsletter Subscribers - Website Settings -
+Navigation Menus - Page Content - Page Sections - Design Settings -
+Revision History - Activity Logs
+
+Use foreign keys, indexes, constraints and timestamps. Build a secure
+API layer. Every admin operation must enforce server-side authorization.
+Do not use frontend-only mock data for features that require
+persistence.
+
+------------------------------------------------------------------------
+
+PART 8 — RESPONSIVE DESIGN
+
+Support: - Large desktop monitors. - Standard desktop. - Laptops. -
+Tablets and iPads. - Android phones. - iPhones.
+
+Requirements: - Responsive navigation and mobile menu. - Proper mobile
+logo sizing. - Responsive hero and product cards. - Horizontal scrolling
+only where useful. - Readable typography. - Touch-friendly controls. -
+Responsive forms and admin panel. - Optimized images. - No horizontal
+overflow. - No overlapping or clipped content. - No broken grids.
+
+Test multiple viewport sizes.
+
+------------------------------------------------------------------------
+
+PART 9 — PERFORMANCE, ACCESSIBILITY & QUALITY
+
+Implement: - Optimized and responsive images. - Lazy loading. - Code
+splitting. - Caching where appropriate. - Efficient database queries. -
+Semantic HTML. - Keyboard navigation. - Loading, error, empty and
+success states. - Form validation. - Custom 404 page. - Smooth, subtle
+transitions without sacrificing performance.
+
+------------------------------------------------------------------------
+
+PART 10 — FUNCTIONAL ACCEPTANCE CHECKLIST
+
+The following must work before the project is considered complete:
+
+1.  Public website navigation.
+2.  Product listing and details.
+3.  Product search and filters.
+4.  Quote submission.
+5.  Database persistence.
+6.  Admin login/logout.
+7.  Role-based access.
+8.  Product CRUD.
+9.  Inquiry CRM.
+10. Quotation generation.
+11. Blog CRUD.
+12. Media uploads.
+13. Website content editing.
+14. Theme customization.
+15. Page builder.
+16. SEO management.
+17. Newsletter subscriptions.
+18. Contact form.
+19. Responsive navigation.
+20. Installation wizard.
+21. Database migrations.
+22. Production deployment.
+23. Backup and recovery.
+
+Every link and button must perform its intended action. No dead buttons,
+empty pages or placeholder functionality presented as complete. If an
+external service requires credentials, provide a working configuration
+screen and setup instructions.
+
+------------------------------------------------------------------------
+
+PART 11 — DEVELOPMENT WORKFLOW
+
+Before implementation: 1. Study both supplied reference images
+carefully. 2. Inspect the official logo. 3. Establish the design system.
+4. Plan database schema. 5. Define frontend/backend architecture. 6.
+Plan installation process. 7. Plan all public and admin routes.
+
+Implement the application in logical stages while maintaining one
+coherent project. Do not stop after the homepage. Do not replace backend
+features with static mockups. Do not remove completed functionality
+while adding modules.
+
+After implementation, test all public and admin routes, forms, database
+operations, authentication, uploads, responsive layouts, installation
+flow and production build. Fix critical errors.
+
+Maintain a progress checklist and report honestly what is complete,
+partially complete or blocked. Never claim a feature is implemented or
+tested unless it actually is.
+
+------------------------------------------------------------------------
+
+FINAL DESIGN DIRECTION
+
+The final result must feel like a premium international Himalayan Pink
+Salt export company: luxury food-brand visual quality combined with a
+professional B2B export platform.
+
+The public website must be elegant, minimal, trustworthy and visually
+impressive. The admin panel must be powerful but simple enough for a
+non-technical business owner. The installation experience must be
+straightforward like WordPress, with real server and database setup.
+
+MOST IMPORTANT: - Use the exact official THE RAYA logo from Reference
+Image 1. - Follow Reference Image 2 for the website design. - Maintain
+consistent identity across every page. - Build every public page, not
+just the homepage. - Build the actual admin system, not a dashboard
+mockup. - Build the real hosting installation workflow. - Ensure the
+entire website is responsive. - Make the platform extensible and
+production-ready.
+
+Final deliverable: a complete working THE RAYA website and export
+management platform, ready for deployment on compatible hosting.

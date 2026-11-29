@@ -1,0 +1,39 @@
+# THE RAYA Export Platform — Apache / cPanel Routing & Security Rules
+Options -Indexes
+
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  RewriteBase /
+
+  # Block direct web access to sensitive configuration, SQL, or lock files
+  RewriteRule ^config\.php$ - [F,L]
+  RewriteRule ^install\.lock$ - [F,L]
+  RewriteRule ^migrations/ - [F,L]
+
+  # Block PHP script execution inside uploaded media folder
+  RewriteRule ^uploads/.*\.php$ - [F,L]
+
+  # Route API requests to PHP REST router
+  RewriteRule ^api(/.*)?$ api/index.php [QSA,L]
+
+  # Dynamic sitemap & robots
+  RewriteRule ^sitemap\.xml$ api/index.php?route=/sitemap.xml [QSA,L]
+  RewriteRule ^robots\.txt$ api/index.php?route=/robots.txt [QSA,L]
+
+  # Standalone PHP Installation Wizard
+  RewriteRule ^install/?$ install/index.php [QSA,L]
+
+  # Serve existing static files & uploads directly
+  RewriteCond %{REQUEST_FILENAME} -f [OR]
+  RewriteCond %{REQUEST_FILENAME} -d
+  RewriteRule ^ - [L]
+
+  # React SPA fallback
+  RewriteRule ^ index.html [L]
+</IfModule>
+
+<IfModule mod_headers.c>
+  Header set X-Content-Type-Options "nosniff"
+  Header set X-Frame-Options "SAMEORIGIN"
+  Header set Referrer-Policy "strict-origin-when-cross-origin"
+</IfModule>

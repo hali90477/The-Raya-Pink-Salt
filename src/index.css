@@ -1,0 +1,45 @@
+@import "tailwindcss";
+
+:root {
+  --raya-burgundy: #6E202A;
+  --raya-rose-gold: #BD7770;
+  --raya-dusty-pink: #D98594;
+  --raya-blush: #FAF2F1;
+  --raya-white: #FFFFFF;
+  --raya-charcoal: #292426;
+  --raya-muted: #777174;
+  --raya-font-heading: 'Cormorant Garamond', Georgia, serif;
+  --raya-font-body: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  --raya-font-mono: 'JetBrains Mono', ui-monospace, monospace;
+  --raya-radius: 0.75rem;
+  --raya-section-py: 4.5rem;
+  --raya-container-max: 1200px;
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    font-family: var(--raya-font-body);
+    color: var(--raya-charcoal);
+    background-color: var(--raya-white);
+  }
+
+  h1, h2, h3, .font-serif-display {
+    font-family: var(--raya-font-heading);
+    text-wrap: balance;
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

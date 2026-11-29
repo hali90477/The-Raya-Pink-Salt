@@ -1,0 +1,352 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Pillar 4.1: Global default-deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // =====================================
+    // Primitive Helpers (Phase 3)
+    // =====================================
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isRootAdmin() {
+      return isVerified() && request.auth.token.email == 'rajalihassan59@gmail.com';
+    }
+
+    function isAdmin() {
+      return isRootAdmin() || (
+        isVerified() && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isOwner(userId) {
+      return isVerified() && request.auth.uid == userId;
+    }
+
+    // =====================================
+    // Validation Blueprints (Phase 2 & 4)
+    // =====================================
+    function isValidAdminMember(data) {
+      return data.keys().hasAll(['uid', 'email', 'role', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'email', 'role', 'createdAt'])
+        && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 5 && data.email.size() <= 160
+        && data.role in ['super_admin', 'sales_manager', 'content_editor']
+        && data.createdAt is timestamp;
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'companyName', 'country', 'createdAt', 'updatedAt'])
+        && data.uid == userId
+        && isValidId(data.uid)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && (!('companyName' in data) || (data.companyName is string && data.companyName.size() <= 160))
+        && (!('country' in data) || (data.country is string && data.country.size() <= 100))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserPrivateInfo(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'phoneWhatsapp', 'updatedAt'])
+        && data.uid == userId
+        && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 5 && data.email.size() <= 160
+        && (!('phoneWhatsapp' in data) || (data.phoneWhatsapp is string && data.phoneWhatsapp.size() <= 40))
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidProduct(data) {
+      return data.keys().hasAll(['slug', 'name', 'isPublished', 'updatedAt'])
+        && data.keys().hasOnly(['slug', 'name', 'categorySlug', 'shortDescription', 'moq', 'origin', 'primaryImage', 'isPublished', 'sortOrder', 'updatedAt'])
+        && isValidId(data.slug)
+        && data.slug.size() >= 2
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 160
+        && (!('categorySlug' in data) || (data.categorySlug is string && data.categorySlug.size() <= 80))
+        && (!('shortDescription' in data) || (data.shortDescription is string && data.shortDescription.size() <= 500))
+        && (!('moq' in data) || (data.moq is string && data.moq.size() <= 120))
+        && (!('origin' in data) || (data.origin is string && data.origin.size() <= 160))
+        && (!('primaryImage' in data) || (data.primaryImage is string && data.primaryImage.size() <= 300))
+        && data.isPublished is bool
+        && (!('sortOrder' in data) || data.sortOrder is int)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidInquiry(data) {
+      return data.keys().hasAll([
+          'referenceCode', 'ownerUid', 'fullName', 'businessEmail',
+          'country', 'productName', 'quantityRequired', 'status',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'referenceCode', 'ownerUid', 'fullName', 'companyName', 'businessEmail',
+          'phoneWhatsapp', 'country', 'productName', 'productGrade',
+          'quantityRequired', 'packagingRequirements', 'privateLabelRequired',
+          'shippingDestination', 'additionalMessage', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.referenceCode is string && data.referenceCode.size() >= 5 && data.referenceCode.size() <= 64
+        && data.referenceCode.matches('^[a-zA-Z0-9_\\-]+$')
+        && isValidId(data.ownerUid)
+        && data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 140
+        && (!('companyName' in data) || (data.companyName is string && data.companyName.size() <= 160))
+        && data.businessEmail is string && data.businessEmail.size() >= 5 && data.businessEmail.size() <= 160
+        && (!('phoneWhatsapp' in data) || (data.phoneWhatsapp is string && data.phoneWhatsapp.size() <= 40))
+        && data.country is string && data.country.size() >= 2 && data.country.size() <= 100
+        && data.productName is string && data.productName.size() >= 2 && data.productName.size() <= 160
+        && (!('productGrade' in data) || (data.productGrade is string && data.productGrade.size() <= 120))
+        && data.quantityRequired is string && data.quantityRequired.size() >= 1 && data.quantityRequired.size() <= 120
+        && (!('packagingRequirements' in data) || (data.packagingRequirements is string && data.packagingRequirements.size() <= 240))
+        && (!('privateLabelRequired' in data) || data.privateLabelRequired is bool)
+        && (!('shippingDestination' in data) || (data.shippingDestination is string && data.shippingDestination.size() <= 160))
+        && (!('additionalMessage' in data) || (data.additionalMessage is string && data.additionalMessage.size() <= 2000))
+        && data.status in ['New', 'Contacted', 'Qualified', 'Quotation Sent', 'Negotiation', 'Won', 'Lost']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidQuotation(data) {
+      return data.keys().hasAll([
+          'quoteNumber', 'buyerUid', 'buyerName', 'buyerEmail',
+          'currency', 'totalAmount', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'quoteNumber', 'buyerUid', 'buyerName', 'buyerCompany', 'buyerEmail',
+          'currency', 'incoterms', 'totalAmount', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.quoteNumber is string && data.quoteNumber.size() >= 5 && data.quoteNumber.size() <= 64
+        && data.quoteNumber.matches('^[a-zA-Z0-9_\\-]+$')
+        && isValidId(data.buyerUid)
+        && data.buyerName is string && data.buyerName.size() >= 2 && data.buyerName.size() <= 140
+        && (!('buyerCompany' in data) || (data.buyerCompany is string && data.buyerCompany.size() <= 160))
+        && data.buyerEmail is string && data.buyerEmail.size() >= 5 && data.buyerEmail.size() <= 160
+        && data.currency is string && data.currency.size() >= 3 && data.currency.size() <= 10
+        && (!('incoterms' in data) || (data.incoterms is string && data.incoterms.size() <= 80))
+        && data.totalAmount is number && data.totalAmount >= 0
+        && data.status in ['Draft', 'Sent', 'Revised', 'Accepted', 'Expired']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBlogPost(data) {
+      return data.keys().hasAll(['slug', 'title', 'status', 'updatedAt'])
+        && data.keys().hasOnly(['slug', 'title', 'excerpt', 'authorName', 'status', 'updatedAt'])
+        && isValidId(data.slug)
+        && data.slug.size() >= 2
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 200
+        && (!('excerpt' in data) || (data.excerpt is string && data.excerpt.size() <= 600))
+        && (!('authorName' in data) || (data.authorName is string && data.authorName.size() <= 100))
+        && data.status in ['draft', 'published', 'scheduled']
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSiteConfig(data) {
+      return data.keys().hasAll(['siteName', 'updatedAt'])
+        && data.keys().hasOnly(['siteName', 'announcementText', 'contactEmail', 'contactPhone', 'whatsappNumber', 'updatedAt'])
+        && data.siteName is string && data.siteName.size() >= 1 && data.siteName.size() <= 120
+        && (!('announcementText' in data) || (data.announcementText is string && data.announcementText.size() <= 300))
+        && (!('contactEmail' in data) || (data.contactEmail is string && data.contactEmail.size() <= 160))
+        && (!('contactPhone' in data) || (data.contactPhone is string && data.contactPhone.size() <= 60))
+        && (!('whatsappNumber' in data) || (data.whatsappNumber is string && data.whatsappNumber.size() <= 40))
+        && data.updatedAt is timestamp;
+    }
+
+    // =====================================
+    // Collection Rules
+    // =====================================
+
+    // Startup connection check document
+    match /test/{docId} {
+      allow get: if docId == 'connection';
+      allow list, write: if false;
+    }
+
+    // Trusted Admin Directory (only Root Admin can manage)
+    match /admins/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isRootAdmin());
+      allow list: if isRootAdmin();
+      allow create: if isValidId(userId)
+        && isRootAdmin()
+        && isValidAdminMember(incoming())
+        && incoming().uid == userId
+        && incoming().createdAt == request.time;
+      allow update: if isValidId(userId)
+        && isValidAdminMember(incoming())
+        && isRootAdmin()
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'role']);
+      allow delete: if isValidId(userId) && isRootAdmin() && userId != request.auth.uid;
+    }
+
+    // Users & Isolated PII Subcollection
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isRootAdmin();
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && (isOwner(userId) || isAdmin())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'companyName', 'country', 'updatedAt']);
+      allow delete: if isValidId(userId) && isRootAdmin();
+
+      match /private/{docId} {
+        allow get: if isValidId(userId) && isValidId(docId) && (isOwner(userId) || isAdmin());
+        allow list: if isValidId(userId) && (isOwner(userId) || isRootAdmin());
+        allow create: if isValidId(userId) && isValidId(docId)
+          && isOwner(userId)
+          && isValidUserPrivateInfo(incoming(), userId)
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) && isValidId(docId)
+          && isValidUserPrivateInfo(incoming(), userId)
+          && (isOwner(userId) || isAdmin())
+          && incoming().uid == existing().uid
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'phoneWhatsapp', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(docId) && (isOwner(userId) || isRootAdmin());
+      }
+    }
+
+    // Public Export Product Catalog (Admin Write, Public Published Read)
+    match /products/{productId} {
+      allow get: if isValidId(productId) && (existing().isPublished == true || isAdmin());
+      allow list: if resource.data.isPublished == true || isRootAdmin();
+      allow create: if isValidId(productId)
+        && isAdmin()
+        && isValidProduct(incoming())
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(productId)
+        && isValidProduct(incoming())
+        && isAdmin()
+        && incoming().slug == existing().slug
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'categorySlug', 'shortDescription', 'moq', 'origin',
+          'primaryImage', 'isPublished', 'sortOrder', 'updatedAt'
+        ]);
+      allow delete: if isValidId(productId) && isAdmin();
+    }
+
+    // B2B Buyer Inquiries (Strict Owner/Admin Isolation + Terminal Locking)
+    match /inquiries/{inquiryId} {
+      allow get: if isValidId(inquiryId) && (isAdmin() || (isVerified() && existing().ownerUid == request.auth.uid));
+      allow list: if isVerified() && (resource.data.ownerUid == request.auth.uid || request.auth.token.email == 'rajalihassan59@gmail.com');
+      allow create: if isValidId(inquiryId)
+        && isVerified()
+        && isValidInquiry(incoming())
+        && incoming().ownerUid == request.auth.uid
+        && incoming().status == 'New'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(inquiryId)
+        && isValidInquiry(incoming())
+        && incoming().referenceCode == existing().referenceCode
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'additionalMessage', 'updatedAt'])) ||
+          (
+            isVerified()
+            && existing().ownerUid == request.auth.uid
+            && !(existing().status in ['Won', 'Lost'])
+            && incoming().status == existing().status
+            && incoming().diff(existing()).affectedKeys().hasOnly(['quantityRequired', 'packagingRequirements', 'additionalMessage', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(inquiryId) && isAdmin();
+    }
+
+    // Commercial Quotations (Admin Managed, Buyer Readable)
+    match /quotations/{quotationId} {
+      allow get: if isValidId(quotationId) && (isAdmin() || (isVerified() && existing().buyerUid == request.auth.uid));
+      allow list: if isVerified() && (resource.data.buyerUid == request.auth.uid || request.auth.token.email == 'rajalihassan59@gmail.com');
+      allow create: if isValidId(quotationId)
+        && isAdmin()
+        && isValidQuotation(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(quotationId)
+        && isValidQuotation(incoming())
+        && incoming().quoteNumber == existing().quoteNumber
+        && incoming().buyerUid == existing().buyerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['currency', 'incoterms', 'totalAmount', 'status', 'updatedAt'])) ||
+          (
+            isVerified()
+            && existing().buyerUid == request.auth.uid
+            && existing().status == 'Sent'
+            && incoming().status == 'Accepted'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(quotationId) && isAdmin();
+    }
+
+    // Trade Blog Posts
+    match /blogPosts/{postId} {
+      allow get: if isValidId(postId) && (existing().status == 'published' || isAdmin());
+      allow list: if resource.data.status == 'published' || isRootAdmin();
+      allow create: if isValidId(postId)
+        && isAdmin()
+        && isValidBlogPost(incoming())
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(postId)
+        && isValidBlogPost(incoming())
+        && isAdmin()
+        && incoming().slug == existing().slug
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'excerpt', 'authorName', 'status', 'updatedAt']);
+      allow delete: if isValidId(postId) && isAdmin();
+    }
+
+    // Public Site Configuration
+    match /siteConfig/{docId} {
+      allow get: if isValidId(docId);
+      allow list: if false;
+      allow create: if isValidId(docId)
+        && isAdmin()
+        && isValidSiteConfig(incoming())
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(docId)
+        && isValidSiteConfig(incoming())
+        && isAdmin()
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'siteName', 'announcementText', 'contactEmail', 'contactPhone', 'whatsappNumber', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+  }
+}

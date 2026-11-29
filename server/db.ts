@@ -1,0 +1,88 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+
+const DATA_DIR = path.resolve(process.cwd(), 'data');
+const UPLOADS_DIR = path.resolve(process.cwd(), 'uploads');
+const MIGRATIONS_DIR = path.resolve(process.cwd(), 'server', 'migrations');
+const DB_PATH = path.join(DATA_DIR, 'theraya.db');
+const INSTALL_LOCK_PATH = path.join(DATA_DIR, '.install.lock');
+
+let dbInstance: DatabaseSync | null = null;
+
+export function ensureAppDirectories(): void {
+  fs.mkdirSync(DATA_DIR, { recursive: true });
+  fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+  fs.mkdirSync(path.join(UPLOADS_DIR, 'products'), { recursive: true });
+  fs.mkdirSync(path.join(UPLOADS_DIR, 'certificates'), { recursive: true });
+  fs.mkdirSync(path.join(UPLOADS_DIR, 'blog'), { recursive: true });
+  fs.mkdirSync(path.join(UPLOADS_DIR, 'general'), { recursive: true });
+}
+
+export function getDb(): DatabaseSync {
+  if (!dbInstance) {
+    ensureAppDirectories();
+    dbInstance = new DatabaseSync(DB_PATH);
+    dbInstance.exec('PRAGMA foreign_keys = ON;');
+    dbInstance.exec('PRAGMA journal_mode = WAL;');
+  }
+  return dbInstance;
+}
+
+export function runMigrations(): string[] {
+  const db = getDb();
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS schema_migrations (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      version TEXT NOT NULL UNIQUE,
+      applied_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+  `);
+
+  const files = fs.existsSync(MIGRATIONS_DIR)
+    ? fs.readdirSync(MIGRATIONS_DIR).filter((f) => f.endsWith('.sql')).sort()
+    : [];
+
+  const appliedRows = db.prepare('SELECT version FROM schema_migrations').all() as { version: string }[];
+  const applied = new Set(appliedRows.map((r) => r.version));
+  const newlyApplied: string[] = [];
+
+  for (const file of files) {
+    if (applied.has(file)) continue;
+    const sql = fs.readFileSync(path.join(MIGRATIONS_DIR, file), 'utf8');
+    db.exec(sql);
+    db.prepare('INSERT INTO schema_migrations (version) VALUES (?)').run(file);
+    newlyApplied.push(file);
+  }
+
+  return newlyApplied;
+}
+
+export function isInstallLocked(): boolean {
+  return fs.existsSync(INSTALL_LOCK_PATH);
+}
+
+export function writeInstallLock(payload: Record<string, unknown>): void {
+  ensureAppDirectories();
+  fs.writeFileSync(
+    INSTALL_LOCK_PATH,
+    JSON.stringify({ ...payload, lockedAt: new Date().toISOString() }, null, 2),
+    { mode: 0o600 }
+  );
+}
+
+export function removeInstallLock(): void {
+  if (fs.existsSync(INSTALL_LOCK_PATH)) {
+    fs.unlinkSync(INSTALL_LOCK_PATH);
+  }
+}
+
+export function getPaths() {
+  return {
+    DATA_DIR,
+    UPLOADS_DIR,
+    MIGRATIONS_DIR,
+    DB_PATH,
+    INSTALL_LOCK_PATH,
+  };
+}

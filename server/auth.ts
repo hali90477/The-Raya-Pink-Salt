@@ -1,0 +1,184 @@
+import crypto from 'node:crypto';
+import type { NextFunction, Request, Response } from 'express';
+import { getDb } from './db.ts';
+
+export interface AuthUser {
+  id: number;
+  fullName: string;
+  email: string;
+  roleSlug: string;
+  roleName: string;
+  permissions: string[];
+}
+
+export interface AuthedRequest extends Request {
+  authUser?: AuthUser;
+}
+
+export function hashPassword(password: string): string {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derived = crypto.scryptSync(password, salt, 64).toString('hex');
+  return `${salt}:${derived}`;
+}
+
+export function verifyPassword(password: string, storedHash: string): boolean {
+  const parts = storedHash.split(':');
+  if (parts.length !== 2) return false;
+  const [salt, expectedHex] = parts;
+  const actualBuf = crypto.scryptSync(password, salt, 64);
+  const expectedBuf = Buffer.from(expectedHex, 'hex');
+  if (actualBuf.length !== expectedBuf.length) return false;
+  return crypto.timingSafeEqual(actualBuf, expectedBuf);
+}
+
+export function hashToken(token: string): string {
+  return crypto.createHash('sha256').update(token).digest('hex');
+}
+
+export function createSession(userId: number, ip: string, userAgent: string): { token: string; expiresAt: string } {
+  const db = getDb();
+  const token = crypto.randomBytes(32).toString('hex');
+  const tokenHash = hashToken(token);
+  const expiresAt = new Date(Date.now() + 1000 * 60 * 60 * 24 * 7).toISOString();
+  db.prepare(
+    'INSERT INTO admin_sessions (user_id, token_hash, ip_address, user_agent, expires_at) VALUES (?, ?, ?, ?, ?)'
+  ).run(userId, tokenHash, ip.slice(0, 80), userAgent.slice(0, 240), expiresAt);
+  return { token, expiresAt };
+}
+
+export function deleteSessionByToken(token: string): void {
+  const db = getDb();
+  db.prepare('DELETE FROM admin_sessions WHERE token_hash = ?').run(hashToken(token));
+}
+
+export function getAuthUserFromToken(token: string): AuthUser | null {
+  if (!token) return null;
+  const db = getDb();
+  const row = db
+    .prepare(
+      `SELECT u.id, u.full_name, u.email, u.is_active, r.slug as role_slug, r.name as role_name, s.expires_at, r.id as role_id
+       FROM admin_sessions s
+       JOIN admin_users u ON u.id = s.user_id
+       JOIN roles r ON r.id = u.role_id
+       WHERE s.token_hash = ?`
+    )
+    .get(hashToken(token)) as
+    | {
+        id: number;
+        full_name: string;
+        email: string;
+        is_active: number;
+        role_slug: string;
+        role_name: string;
+        expires_at: string;
+        role_id: number;
+      }
+    | undefined;
+
+  if (!row || !row.is_active) return null;
+  if (new Date(row.expires_at).getTime() < Date.now()) {
+    db.prepare('DELETE FROM admin_sessions WHERE token_hash = ?').run(hashToken(token));
+    return null;
+  }
+
+  const perms = db
+    .prepare(
+      `SELECT p.perm_key
+       FROM role_permissions rp
+       JOIN permissions p ON p.id = rp.permission_id
+       WHERE rp.role_id = ?`
+    )
+    .all(row.role_id) as { perm_key: string }[];
+
+  return {
+    id: row.id,
+    fullName: row.full_name,
+    email: row.email,
+    roleSlug: row.role_slug,
+    roleName: row.role_name,
+    permissions: perms.map((p) => p.perm_key),
+  };
+}
+
+export function requireAuth(req: AuthedRequest, res: Response, next: NextFunction): void {
+  const authHeader = req.headers.authorization || '';
+  const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+  if (!token) {
+    res.status(401).json({ error: 'Authentication required.' });
+    return;
+  }
+  const user = getAuthUserFromToken(token);
+  if (!user) {
+    res.status(401).json({ error: 'Session expired or invalid.' });
+    return;
+  }
+  req.authUser = user;
+  next();
+}
+
+export function requirePermission(permKey: string) {
+  return (req: AuthedRequest, res: Response, next: NextFunction): void => {
+    const user = req.authUser;
+    if (!user) {
+      res.status(401).json({ error: 'Authentication required.' });
+      return;
+    }
+    if (user.roleSlug === 'super_admin' || user.permissions.includes(permKey)) {
+      next();
+      return;
+    }
+    res.status(403).json({ error: `Permission denied: requires ${permKey}.` });
+  };
+}
+
+export function logActivity(params: {
+  userId?: number | null;
+  userEmail?: string;
+  action: string;
+  entityType?: string;
+  entityId?: string | number;
+  details?: string;
+  ipAddress?: string;
+  status?: 'success' | 'failed';
+}): void {
+  try {
+    const db = getDb();
+    db.prepare(
+      `INSERT INTO activity_logs (user_id, user_email, action, entity_type, entity_id, details, ip_address, status)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(
+      params.userId ?? null,
+      params.userEmail ?? '',
+      params.action,
+      params.entityType ?? '',
+      String(params.entityId ?? ''),
+      params.details ?? '',
+      params.ipAddress ?? '',
+      params.status ?? 'success'
+    );
+  } catch {
+    // Non-fatal logging failure
+  }
+}
+
+const rateBuckets = new Map<string, { count: number; resetAt: number }>();
+
+export function rateLimit(keyPrefix: string, maxRequests: number, windowMs: number) {
+  return (req: Request, res: Response, next: NextFunction): void => {
+    const ip = req.ip || req.socket.remoteAddress || 'unknown';
+    const key = `${keyPrefix}:${ip}`;
+    const now = Date.now();
+    const existing = rateBuckets.get(key);
+    if (!existing || existing.resetAt < now) {
+      rateBuckets.set(key, { count: 1, resetAt: now + windowMs });
+      next();
+      return;
+    }
+    if (existing.count >= maxRequests) {
+      res.status(429).json({ error: 'Too many requests. Please wait a moment and try again.' });
+      return;
+    }
+    existing.count += 1;
+    next();
+  };
+}

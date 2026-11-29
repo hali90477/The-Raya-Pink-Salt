@@ -1,0 +1,873 @@
+import { getDb } from './db.ts';
+import { hashPassword } from './auth.ts';
+
+export const IMG_HERO = '/src/assets/images/hero_himalayan_salt_1795883456386.jpg';
+export const IMG_CHUNKS_BLOCKS = '/src/assets/images/salt_chunks_blocks_1795883456518.jpg';
+export const IMG_FINE_GRANULES = '/src/assets/images/salt_fine_granules_1795883456404.jpg';
+export const IMG_LAMP = '/src/assets/images/himalayan_salt_lamp_1795883455844.jpg';
+export const IMG_SHIP = '/src/assets/images/cargo_export_ship_1795883457344.jpg';
+export const IMG_MINE = '/src/assets/images/himalayan_salt_mine_1795883456622.jpg';
+export const OFFICIAL_LOGO = '/assets/aistudio/file_000000009368820b89c7ec43a7a6edab_d3283cd1.png';
+
+export function seedInitialData(): void {
+  const db = getDb();
+
+  // 1. Seed Roles & Permissions
+  const roles = [
+    { slug: 'super_admin', name: 'Super Admin', description: 'Full unrestricted system, security, user, and backup control.' },
+    { slug: 'administrator', name: 'Administrator', description: 'Full operational access to catalog, CRM, quotations, CMS, and settings.' },
+    { slug: 'content_manager', name: 'Content Manager', description: 'Manage website content, design customizer, page builder, blog, and media.' },
+    { slug: 'sales_manager', name: 'Sales Manager', description: 'Manage B2B inquiries, CRM notes, quotations, and export destinations.' },
+  ];
+
+  for (const r of roles) {
+    db.prepare('INSERT OR IGNORE INTO roles (slug, name, description) VALUES (?, ?, ?)').run(r.slug, r.name, r.description);
+  }
+
+  const perms = [
+    { key: 'dashboard.view', label: 'View Dashboard', module: 'Dashboard' },
+    { key: 'products.manage', label: 'Manage Products & Categories', module: 'Catalog' },
+    { key: 'inquiries.manage', label: 'Manage Inquiries & CRM', module: 'CRM' },
+    { key: 'quotations.manage', label: 'Create & Send Quotations', module: 'CRM' },
+    { key: 'export.manage', label: 'Manage Export & Packaging', module: 'Logistics' },
+    { key: 'cms.manage', label: 'Manage Content & Page Builder', module: 'CMS' },
+    { key: 'design.manage', label: 'Customize Theme & Design', module: 'CMS' },
+    { key: 'blog.manage', label: 'Manage Blog Articles', module: 'CMS' },
+    { key: 'media.manage', label: 'Manage Media Library', module: 'Media' },
+    { key: 'certifications.manage', label: 'Manage Certifications', module: 'Compliance' },
+    { key: 'newsletter.manage', label: 'Manage Newsletter Subscribers', module: 'Marketing' },
+    { key: 'seo.manage', label: 'Manage SEO & Sitemaps', module: 'SEO' },
+    { key: 'settings.manage', label: 'Manage Website Settings', module: 'Settings' },
+    { key: 'users.manage', label: 'Manage Admin Users & Roles', module: 'Security' },
+    { key: 'security.manage', label: 'Security Logs & Backups', module: 'Security' },
+  ];
+
+  for (const p of perms) {
+    db.prepare('INSERT OR IGNORE INTO permissions (perm_key, label, module) VALUES (?, ?, ?)').run(p.key, p.label, p.module);
+  }
+
+  const roleRows = db.prepare('SELECT id, slug FROM roles').all() as { id: number; slug: string }[];
+  const permRows = db.prepare('SELECT id, perm_key FROM permissions').all() as { id: number; perm_key: string }[];
+  const permMap = new Map(permRows.map((p) => [p.perm_key, p.id]));
+
+  const rolePerms: Record<string, string[]> = {
+    super_admin: perms.map((p) => p.key),
+    administrator: perms.filter((p) => p.key !== 'users.manage' && p.key !== 'security.manage').map((p) => p.key),
+    content_manager: ['dashboard.view', 'products.manage', 'cms.manage', 'design.manage', 'blog.manage', 'media.manage', 'certifications.manage', 'seo.manage'],
+    sales_manager: ['dashboard.view', 'inquiries.manage', 'quotations.manage', 'export.manage', 'newsletter.manage'],
+  };
+
+  for (const role of roleRows) {
+    for (const key of rolePerms[role.slug] || []) {
+      const pid = permMap.get(key);
+      if (pid) {
+        db.prepare('INSERT OR IGNORE INTO role_permissions (role_id, permission_id) VALUES (?, ?)').run(role.id, pid);
+      }
+    }
+  }
+
+  // Optional env-configured initial admin
+  const adminCount = (db.prepare('SELECT COUNT(*) as c FROM admin_users').get() as { c: number }).c;
+  if (adminCount === 0 && process.env.ADMIN_INITIAL_PASSWORD && process.env.ADMIN_INITIAL_PASSWORD.length >= 8) {
+    const superRole = roleRows.find((r) => r.slug === 'super_admin');
+    if (superRole) {
+      db.prepare(
+        'INSERT OR IGNORE INTO admin_users (full_name, email, password_hash, role_id) VALUES (?, ?, ?, ?)'
+      ).run('THE RAYA Super Admin', 'admin@theraya.pk', hashPassword(process.env.ADMIN_INITIAL_PASSWORD), superRole.id);
+    }
+  }
+
+  // 2. Seed Product Categories & Products (only if empty)
+  const catCount = (db.prepare('SELECT COUNT(*) as c FROM product_categories').get() as { c: number }).c;
+  if (catCount === 0) {
+    const categories = [
+      { name: 'Pink Salt Chunks', slug: 'pink-salt-chunks', desc: 'Hand-selected natural rock salt chunks for food mills, brine, and wellness.', img: IMG_CHUNKS_BLOCKS, order: 1 },
+      { name: 'Pink Salt Fine', slug: 'pink-salt-fine', desc: 'Hygienically milled fine powder for culinary seasoning and food manufacturing.', img: IMG_FINE_GRANULES, order: 2 },
+      { name: 'Pink Salt Granules', slug: 'pink-salt-granules', desc: 'Uniform crystalline granules ideal for tabletop grinders and spice packers.', img: IMG_FINE_GRANULES, order: 3 },
+      { name: 'Pink Salt Blocks', slug: 'pink-salt-blocks', desc: 'Precision-cut Himalayan salt slabs for culinary searing, grilling, and curing.', img: IMG_CHUNKS_BLOCKS, order: 4 },
+      { name: 'Himalayan Salt Lamps', slug: 'himalayan-salt-lamps', desc: 'Artisan-carved natural and geometric salt lamps with UL/CE electrical fittings.', img: IMG_LAMP, order: 5 },
+      { name: 'Pink Salt Edible', slug: 'pink-salt-edible', desc: 'Export-ready retail and wholesale edible Himalayan pink salt pouches and jars.', img: IMG_HERO, order: 6 },
+    ];
+
+    for (const c of categories) {
+      db.prepare(
+        'INSERT INTO product_categories (name, slug, description, image_url, sort_order) VALUES (?, ?, ?, ?, ?)'
+      ).run(c.name, c.slug, c.desc, c.img, c.order);
+    }
+
+    const catRows = db.prepare('SELECT id, slug FROM product_categories').all() as { id: number; slug: string }[];
+    const catBySlug = new Map(catRows.map((c) => [c.slug, c.id]));
+
+    const products = [
+      {
+        catSlug: 'pink-salt-chunks',
+        name: 'Pink Salt Chunks',
+        slug: 'pink-salt-chunks',
+        shortDesc: '2–5 cm and 5–10 cm natural rock salt chunks sorted by color and mineral clarity.',
+        fullDesc:
+          'Extracted directly from deep Khewra Salt Range seams in Pakistan, THE RAYA Pink Salt Chunks are hand-sorted for consistent rose-pink coloration, washed with purified brine, and sun-dried on food-grade platforms. Supplied to international spice packers, sole-water producers, spa facilities, and livestock nutrition importers.',
+        grades: ['Light Pink (2–5 cm)', 'Medium Pink (2–5 cm)', 'Dark Pink (3–8 cm)', 'Crushed Industrial (5–15 cm)'],
+        variations: ['Unwashed Raw Rock', 'Double-Washed Food Grade', 'Color-Sorted Premium'],
+        packaging: ['25 kg PP Woven Bag with PE Liner', '50 kg PP Woven Bag', '1,000 kg / 1,250 kg Jumbo FIBC Tote'],
+        applications: ['Food-grade salt grinding mills', 'Brine & sole preparation', 'Halotherapy & spa interiors', 'Agricultural mineral licks'],
+        moq: '1 x 20ft FCL (24–26 MT)',
+        img: IMG_CHUNKS_BLOCKS,
+        gallery: [IMG_CHUNKS_BLOCKS, IMG_HERO, IMG_MINE],
+        featured: 1,
+        order: 1,
+        specs: [
+          ['NaCl Purity', '97.2 – 98.4', '%'],
+          ['Moisture Content', '< 0.25', '%'],
+          ['Water Insoluble Matter', '< 0.45', '%'],
+          ['Particle Size', '20 – 50 / 50 – 100', 'mm'],
+          ['Color Range', 'Translucent Rose to Deep Pink', 'Visual'],
+        ],
+      },
+      {
+        catSlug: 'pink-salt-fine',
+        name: 'Pink Salt Fine',
+        slug: 'pink-salt-fine',
+        shortDesc: '20–50 mesh and 60–100 mesh free-flowing fine Himalayan pink salt for culinary & food processing.',
+        fullDesc:
+          'Precision-milled in stainless-steel food-grade roller mills with multi-stage magnetic separation and optical sorting, THE RAYA Fine Pink Salt delivers uniform grain size without anti-caking chemicals or artificial bleaching.',
+        grades: ['Extra Fine (60–100 Mesh)', 'Table Fine (20–50 Mesh)', 'Micro-Pulverized (100+ Mesh)'],
+        variations: ['Natural Additive-Free', 'Food Processing Bulk', 'Private Label Retail Ready'],
+        packaging: ['25 kg Multi-Wall Kraft / PP Bag', '1,000 kg FIBC Super Sack', '500g / 1kg Stand-Up Pouches'],
+        applications: ['Commercial food manufacturing & bakeries', 'Retail table salt & spice blending', 'Snack seasoning & meat curing', 'Bath & personal care formulations'],
+        moq: '10 MT (LCL) / 25 MT (20ft FCL)',
+        img: IMG_FINE_GRANULES,
+        gallery: [IMG_FINE_GRANULES, IMG_HERO],
+        featured: 1,
+        order: 2,
+        specs: [
+          ['NaCl Purity', '97.5 – 98.6', '%'],
+          ['Mesh Size', '20–50 / 60–100', 'ASTM Mesh'],
+          ['Moisture Content', '< 0.20', '%'],
+          ['Heavy Metals (Pb, As, Cd)', 'Below Codex Alimentarius Limits', 'ppm'],
+          ['Anti-Caking Agent', 'None (100% Pure)', 'Free'],
+        ],
+      },
+      {
+        catSlug: 'pink-salt-granules',
+        name: 'Pink Salt Granules',
+        slug: 'pink-salt-granules',
+        shortDesc: '2–4 mm and 1–2 mm crystalline granules engineered for tabletop salt grinders and coarse blends.',
+        fullDesc:
+          'Screened across calibrated vibratory sieves to minimize dust and fines, THE RAYA Pink Salt Granules maintain crisp crystalline facets ideal for glass/ceramic grinders, gourmet spice jars, and dry rubs.',
+        grades: ['Fine Grinder (1–2 mm)', 'Standard Grinder (2–3 mm)', 'Coarse Crystal (3–5 mm)'],
+        variations: ['Light Rose Crystal', 'Deep Coral Pink', 'Mixed Pink & White Marble'],
+        packaging: ['25 kg Lined PP Bags', '1,000 kg Jumbo Bags', 'Private-Label Grinder Jars (90g–380g)'],
+        applications: ['Tabletop salt mills & grinders', 'Gourmet BBQ rubs & marinades', 'Specialty hospitality & restaurant supply', 'Aromatic bath salts'],
+        moq: '10 MT (LCL) / 25 MT (20ft FCL)',
+        img: IMG_FINE_GRANULES,
+        gallery: [IMG_FINE_GRANULES, IMG_CHUNKS_BLOCKS],
+        featured: 1,
+        order: 3,
+        specs: [
+          ['Granule Size', '1.0 – 2.0 / 2.0 – 4.0', 'mm'],
+          ['Fines (<0.5 mm)', '< 1.5', '%'],
+          ['NaCl Purity', '97.4 – 98.5', '%'],
+          ['Moisture Content', '< 0.20', '%'],
+          ['Shelf Life', 'Indefinite (Dry Storage)', 'Years'],
+        ],
+      },
+      {
+        catSlug: 'pink-salt-blocks',
+        name: 'Pink Salt Blocks',
+        slug: 'pink-salt-blocks',
+        shortDesc: '100% solid hand-cut Himalayan pink salt slabs & bricks for grilling, chilling, and salt walls.',
+        fullDesc:
+          'Quarried from dense, low-fracture Khewra veins and diamond-sawed to precise tolerances, THE RAYA Pink Salt Blocks withstand controlled thermal cycling for culinary searing or precision dry-aging chambers and spa salt walls.',
+        grades: ['Culinary Slab (20x20x5 cm)', 'Rectangular Grill Brick (30x20x5 cm)', 'Salt Wall Tile (20x10x2.5 cm / 5 cm)'],
+        variations: ['Honed Culinary Finish', 'Beveled Edge', 'Circular Cooking Plate'],
+        packaging: ['Individual Shrink-Wrap + Foam Corner Guard', '4–6 Blocks per Master Export Carton', 'Palletized Wooden Crates'],
+        applications: ['High-heat grilling & cold sashimi plating', 'Artisanal charcuterie & dry-aging rooms', 'Halotherapy salt caves & wellness studios', 'Specialty kitchenware retail'],
+        moq: '500 Pieces / 1 Pallet',
+        img: IMG_CHUNKS_BLOCKS,
+        gallery: [IMG_CHUNKS_BLOCKS, IMG_MINE],
+        featured: 1,
+        order: 4,
+        specs: [
+          ['Standard Dimensions', '200 x 200 x 50 / 300 x 200 x 50', 'mm'],
+          ['Unit Weight', '3.6 – 6.2', 'kg'],
+          ['Thermal Rating', 'Up to 450 (Gradual Heating)', '°C'],
+          ['Structural Density', '2.16', 'g/cm³'],
+          ['Edge Finish', 'Precision Diamond-Sawed & Honed', 'Finish'],
+        ],
+      },
+      {
+        catSlug: 'himalayan-salt-lamps',
+        name: 'Himalayan Salt Lamps',
+        slug: 'himalayan-salt-lamps',
+        shortDesc: 'Hand-carved natural rock and geometric Himalayan salt lamps fitted with Rosewood or Marble bases.',
+        fullDesc:
+          'Crafted by skilled artisans in Pakistan from authentic pink rock salt boulders, each lamp is hollowed, mounted on kiln-dried Sheesham (Rosewood) or onyx bases, and paired with region-compliant UL/CE/BS dimmer cords.',
+        grades: ['Natural Rock (2–3 kg, 3–5 kg, 5–7 kg, 7–10 kg)', 'Crafted Sphere / Pyramid / Fire Bowl', 'USB Mini Desk Lamps'],
+        variations: ['US Type-A UL Cord', 'EU Type-C CE Cord', 'UK Type-G BS Cord', 'AU/NZ Type-I Cord'],
+        packaging: ['Individual Inner Color Gift Box with EPE Foam', '4–8 Units per 5-Ply Master Carton', 'Palletized Sea Freight'],
+        applications: ['Home decor & wellness retail chains', 'Boutique hospitality & spa ambient lighting', 'Corporate & seasonal gifting', 'E-commerce private-label brands'],
+        moq: '200 Units (Mixed Sizes)',
+        img: IMG_LAMP,
+        gallery: [IMG_LAMP, IMG_MINE],
+        featured: 1,
+        order: 5,
+        specs: [
+          ['Weight Tiers', '2–3 / 3–5 / 5–7 / 7–10 / 10–15', 'kg'],
+          ['Base Material', 'Kiln-Dried Rosewood / Neem / Marble', 'Base'],
+          ['Bulb Socket', 'E14 / E12 Heat-Resistant Fitting (15W)', 'Electrical'],
+          ['Cord Certification', 'CE / UL / UKCA Compliant Options', 'Safety'],
+          ['Moisture Seal', 'Double Shrink-Wrap + Silica Gel', 'Protection'],
+        ],
+      },
+      {
+        catSlug: 'pink-salt-edible',
+        name: 'Pink Salt Edible',
+        slug: 'pink-salt-edible',
+        shortDesc: 'Retail-ready & bulk edible Himalayan pink salt packaged for supermarkets, distributors, and private labels.',
+        fullDesc:
+          'THE RAYA Edible Pink Salt brings consistent purity, calibrated grain uniformity, and export-compliant retail packaging to international grocery chains and private-label brands. Available in fine, coarse, and grinder-ready crystal cuts.',
+        grades: ['Fine Edible (0.2–0.6 mm)', 'Medium Crystal (1–2 mm)', 'Coarse Grinder (2–4 mm)'],
+        variations: ['THE RAYA Branded Retail Line', 'OEM / Private Label Custom Artwork', 'Wholesale Foodservice Tubs'],
+        packaging: ['500g / 1kg Zip Stand-Up Pouches', '100g–400g Glass / PET Grinders', '25 kg Master Sacks'],
+        applications: ['Supermarket & organic grocery retail', 'Foodservice & hotel catering', 'Private-label gourmet spice brands', 'Online direct-to-consumer bundles'],
+        moq: '1,000 Retail Units or 10 MT Bulk',
+        img: IMG_HERO,
+        gallery: [IMG_HERO, IMG_FINE_GRANULES],
+        featured: 1,
+        order: 6,
+        specs: [
+          ['NaCl Content', '97.8', '%'],
+          ['Calcium (Ca)', '1.6', 'g/kg'],
+          ['Potassium (K)', '3.5', 'g/kg'],
+          ['Magnesium (Mg)', '1.06', 'g/kg'],
+          ['Iron (Fe)', '38.9', 'mg/kg'],
+        ],
+      },
+    ];
+
+    for (const p of products) {
+      const res = db
+        .prepare(
+          `INSERT INTO products (
+            category_id, name, slug, short_description, full_description,
+            grades_json, variations_json, packaging_options_json, applications_json,
+            moq, origin, primary_image, seo_title, seo_description, is_published, featured, sort_order
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`
+        )
+        .run(
+          catBySlug.get(p.catSlug) ?? null,
+          p.name,
+          p.slug,
+          p.shortDesc,
+          p.fullDesc,
+          JSON.stringify(p.grades),
+          JSON.stringify(p.variations),
+          JSON.stringify(p.packaging),
+          JSON.stringify(p.applications),
+          p.moq,
+          'Khewra Salt Range, Punjab, Pakistan',
+          p.img,
+          `${p.name} Exporter from Pakistan | THE RAYA`,
+          p.shortDesc,
+          p.featured,
+          p.order
+        );
+
+      const productId = Number(res.lastInsertRowid);
+      p.gallery.forEach((imgUrl, idx) => {
+        db.prepare(
+          'INSERT INTO product_images (product_id, image_url, alt_text, sort_order) VALUES (?, ?, ?, ?)'
+        ).run(productId, imgUrl, `${p.name} view ${idx + 1}`, idx);
+      });
+
+      p.specs.forEach(([k, v, u], idx) => {
+        db.prepare(
+          'INSERT INTO product_specifications (product_id, spec_key, spec_value, unit, sort_order) VALUES (?, ?, ?, ?, ?)'
+        ).run(productId, k, v, u, idx);
+      });
+    }
+  }
+
+  // 3. Seed Export Destinations
+  const destCount = (db.prepare('SELECT COUNT(*) as c FROM export_destinations').get() as { c: number }).c;
+  if (destCount === 0) {
+    const destinations = [
+      { name: 'United Arab Emirates', code: 'AE', region: 'Middle East', methods: 'Sea Freight (Jebel Ali), Air Freight', transit: '7–12 Days', vol: '1 x 20ft FCL / LCL', notes: 'GCC halal & municipality documentation supported.', x: 63, y: 46 },
+      { name: 'United States', code: 'US', region: 'North America', methods: 'Sea Freight (FCL/LCL), Air Express', transit: '26–35 Days', vol: '1 x 20ft FCL (24 MT)', notes: 'FDA prior notice & US customs documentation ready.', x: 22, y: 38 },
+      { name: 'United Kingdom', code: 'GB', region: 'Europe', methods: 'Sea Freight (Felixstowe/Southampton)', transit: '22–28 Days', vol: '1 x 20ft FCL / LCL', notes: 'UK port health & food-grade lab certificates.', x: 47, y: 28 },
+      { name: 'Germany', code: 'DE', region: 'Europe', methods: 'Sea Freight (Hamburg/Bremerhaven)', transit: '21–27 Days', vol: '1 x 20ft FCL', notes: 'EU food safety & heavy-metal batch test sheets.', x: 51, y: 29 },
+      { name: 'Saudi Arabia', code: 'SA', region: 'Middle East', methods: 'Sea Freight (Jeddah/Dammam)', transit: '9–14 Days', vol: '1 x 20ft FCL', notes: 'SFDA & SABER compliant packing lists.', x: 59, y: 47 },
+      { name: 'Japan', code: 'JP', region: 'Asia Pacific', methods: 'Sea Freight (Tokyo/Osaka), Air', transit: '18–24 Days', vol: '10 MT LCL / FCL', notes: 'Optical color-sorted low-insoluble edible grades.', x: 84, y: 39 },
+      { name: 'Australia', code: 'AU', region: 'Oceania', methods: 'Sea Freight (Sydney/Melbourne)', transit: '20–26 Days', vol: '1 x 20ft FCL', notes: 'Biosecurity & fumigation certificates included.', x: 84, y: 74 },
+      { name: 'Canada', code: 'CA', region: 'North America', methods: 'Sea Freight (Vancouver/Montreal)', transit: '28–36 Days', vol: '1 x 20ft FCL', notes: 'CFIA-ready bilingual labeling for private label.', x: 21, y: 27 },
+    ];
+    for (const d of destinations) {
+      db.prepare(
+        `INSERT INTO export_destinations (country_name, country_code, region, shipping_methods, transit_time_days, min_order_volume, notes, map_x, map_y)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      ).run(d.name, d.code, d.region, d.methods, d.transit, d.vol, d.notes, d.x, d.y);
+    }
+  }
+
+  // 4. Seed Packaging Options
+  const pkgCount = (db.prepare('SELECT COUNT(*) as c FROM packaging_options').get() as { c: number }).c;
+  if (pkgCount === 0) {
+    const pkgs = [
+      {
+        name: 'Retail Stand-Up Zip Pouches',
+        type: 'Retail & Private Label',
+        sizes: '250g, 500g, 1 kg, 2 kg',
+        material: 'Food-grade laminated matte PET/PE barrier pouch with resealable zip',
+        moq: '2,000 Pouches per SKU',
+        desc: 'High-barrier matte or kraft-finish retail pouches with custom brand printing, nutrition panel localization, and barcode placement.',
+        img: IMG_HERO,
+      },
+      {
+        name: 'Glass & PET Tabletop Grinders',
+        type: 'Retail & Private Label',
+        sizes: '90g, 110g, 200g, 380g',
+        material: 'Flint glass or crystal-clear PET body with adjustable ceramic burr cap',
+        moq: '1,500 Units per SKU',
+        desc: 'Tamper-evident shrink-banded salt grinders ready for specialty grocery shelves with wrap-around or sleeve labels.',
+        img: IMG_FINE_GRANULES,
+      },
+      {
+        name: '25 kg & 50 kg PP Woven Sacks',
+        type: 'Wholesale & Industrial',
+        sizes: '25 kg, 50 kg',
+        material: 'Heavy-duty woven polypropylene with moisture-barrier inner PE liner',
+        moq: '10 MT (400 x 25kg Bags)',
+        desc: 'Standard international export sacks designed for palletized container loading, double-stitched with batch lot tracking.',
+        img: IMG_CHUNKS_BLOCKS,
+      },
+      {
+        name: '1,000 kg – 1,250 kg FIBC Jumbo Bags',
+        type: 'Bulk Industrial',
+        sizes: '1,000 kg, 1,250 kg',
+        material: 'UV-stabilized woven PP with 4 lifting loops and bottom discharge spout',
+        moq: '20 MT (20ft Container)',
+        desc: 'Cost-efficient bulk super sacks engineered for industrial food processors, water-softening plants, and re-packers.',
+        img: IMG_MINE,
+      },
+    ];
+    for (const pk of pkgs) {
+      db.prepare(
+        `INSERT INTO packaging_options (name, category_type, sizes_available, material, private_label_supported, moq, description, image_url)
+         VALUES (?, ?, ?, ?, 1, ?, ?, ?)`
+      ).run(pk.name, pk.type, pk.sizes, pk.material, pk.moq, pk.desc, pk.img);
+    }
+  }
+
+  // 5. Seed Blog Categories & Posts
+  const blogCatCount = (db.prepare('SELECT COUNT(*) as c FROM blog_categories').get() as { c: number }).c;
+  if (blogCatCount === 0) {
+    const bCats = [
+      { name: 'Export & Logistics', slug: 'export-logistics', desc: 'International shipping, Incoterms, and bulk procurement guides.' },
+      { name: 'Origin & Purity', slug: 'origin-purity', desc: 'Khewra geological formation, mineral profiles, and quality testing.' },
+      { name: 'Culinary & Commercial', slug: 'culinary-commercial', desc: 'Product grades, private-label packaging, and commercial applications.' },
+    ];
+    for (const bc of bCats) {
+      db.prepare('INSERT INTO blog_categories (name, slug, description) VALUES (?, ?, ?)').run(bc.name, bc.slug, bc.desc);
+    }
+    const bcRows = db.prepare('SELECT id, slug FROM blog_categories').all() as { id: number; slug: string }[];
+    const bcMap = new Map(bcRows.map((b) => [b.slug, b.id]));
+
+    const posts = [
+      {
+        cat: 'origin-purity',
+        title: 'Understanding Himalayan Pink Salt Mineral Composition & Lab Testing',
+        slug: 'himalayan-pink-salt-mineral-composition-lab-testing',
+        excerpt: 'A factual breakdown of naturally occurring trace elements in Khewra rock salt and what international food importers should inspect on a Certificate of Analysis.',
+        content: `Formed over 250 million years ago during the evaporation of ancient marine basins beneath the Himalayan foothills, Pakistan's Khewra Salt Range preserves unrefined crystalline halite deposits shielded from modern surface pollutants.\n\nFor commercial food importers and private-label brands, verifying quality relies on laboratory analytical chemistry rather than marketing claims. A standard batch Certificate of Analysis (COA) evaluates Sodium Chloride (NaCl) concentration—typically between 97.2% and 98.6%—alongside naturally occurring trace minerals such as Potassium, Calcium, Magnesium, and Iron (which imparts the signature rose-pink hue).\n\nEqually critical for regulatory clearance in the EU, US, GCC, and Japan are moisture content (<0.25%), water-insoluble matter (<0.45%), and heavy-metal screening (Lead, Arsenic, Cadmium, Mercury) compliant with Codex Alimentarius food-grade salt limits.\n\nAt THE RAYA, every export lot undergoes multi-stage washing, magnetic separation, sieve grading, and batch laboratory inspection before container stuffing.`,
+        img: IMG_HERO,
+        date: '2026-10-14',
+      },
+      {
+        cat: 'export-logistics',
+        title: 'FOB Karachi vs. CIF Destination: Choosing the Right Incoterm for Bulk Salt Orders',
+        slug: 'fob-karachi-vs-cif-bulk-salt-orders',
+        excerpt: 'How international salt wholesalers optimize landed container costs across 20ft FCL shipments, palletization, and moisture-barrier packaging.',
+        content: `When importing 20ft Full Container Loads (24 to 26 metric tons) of Himalayan Pink Salt from Pakistan, selecting the right Incoterm directly affects freight control, marine insurance, and landed unit cost.\n\nUnder FOB (Free On Board) Karachi or Port Qasim, THE RAYA manages mining, processing, export packaging, inland haulage, Pakistani customs clearance, and vessel loading—giving experienced importers full control over their preferred ocean carrier and freight rates.\n\nUnder CIF (Cost, Insurance & Freight) or CFR, our export logistics desk arranges ocean freight and marine insurance directly to your destination port such as Jebel Ali, Felixstowe, Hamburg, Rotterdam, or New York.\n\nFor humid maritime routes, we recommend moisture-barrier PE inner liners inside 25 kg PP woven bags, silica desiccant packs in container corners, and heat-treated ISPM-15 export pallets.`,
+        img: IMG_SHIP,
+        date: '2026-09-28',
+      },
+      {
+        cat: 'culinary-commercial',
+        title: 'Selecting the Right Mesh & Crystal Size for Food Processing vs. Retail Grinders',
+        slug: 'selecting-right-mesh-crystal-size-pink-salt',
+        excerpt: 'From 100-mesh extra-fine bakery salt to 2–4 mm grinder crystals and solid searing blocks, matching particle size to commercial application.',
+        content: `Particle size uniformity determines flowability in automated filling lines, dissolution rate in food manufacturing, and visual appeal on retail shelves.\n\n1. Extra Fine (60–100 Mesh): Ideal for dry spice mixes, snack coatings, and bakery dough where rapid, even dispersion is essential.\n2. Table Fine (20–50 Mesh): The global standard for retail shakers, pouches, and foodservice sachets.\n3. Granules (1–2 mm & 2–4 mm): Screened to eliminate fine dust so ceramic and stainless tabletop grinders dispense crisp crystals cleanly.\n4. Chunks (2–5 cm & 5–10 cm): Preferred by industrial re-grinders, livestock mineral suppliers, and natural brine makers.\n\nRequesting calibrated sieve samples prior to placing a bulk container order ensures seamless compatibility with your machinery and retail specifications.`,
+        img: IMG_FINE_GRANULES,
+        date: '2026-09-05',
+      },
+    ];
+
+    for (const post of posts) {
+      db.prepare(
+        `INSERT INTO blog_posts (category_id, title, slug, excerpt, content, featured_image, author_name, seo_title, seo_description, status, published_at)
+         VALUES (?, ?, ?, ?, ?, ?, 'THE RAYA Export Desk', ?, ?, 'published', ?)`
+      ).run(
+        bcMap.get(post.cat) ?? null,
+        post.title,
+        post.slug,
+        post.excerpt,
+        post.content,
+        post.img,
+        `${post.title} | THE RAYA`,
+        post.excerpt,
+        post.date
+      );
+    }
+  }
+
+  // 6. Seed Sample Testimonials (explicitly marked is_sample = 1)
+  const testCount = (db.prepare('SELECT COUNT(*) as c FROM testimonials').get() as { c: number }).c;
+  if (testCount === 0) {
+    db.prepare(
+      `INSERT INTO testimonials (customer_name, company_name, country, quote_text, rating, is_sample, is_published, sort_order)
+       VALUES (?, ?, ?, ?, ?, 1, 1, 1)`
+    ).run(
+      'Ahmed R. (Sample Entry)',
+      'Gulf Gourmet Imports LLC',
+      'United Arab Emirates',
+      'Sample buyer reference — replace with verified client feedback in Admin > Content Manager. Consistent grain sizing, clean moisture-lined 25kg export bags, and timely Karachi port dispatch.',
+      5
+    );
+    db.prepare(
+      `INSERT INTO testimonials (customer_name, company_name, country, quote_text, rating, is_sample, is_published, sort_order)
+       VALUES (?, ?, ?, ?, ?, 1, 1, 2)`
+    ).run(
+      'Elena K. (Sample Entry)',
+      'Nordic Pantry Foods GmbH',
+      'Germany',
+      'Sample buyer reference — editable in Admin. Seamless private-label pouch coordination and complete COA documentation for EU customs clearance.',
+      5
+    );
+  }
+
+  // 7. Seed Website Settings
+  const settingsDefaults: [string, string, string, number][] = [
+    ['site_name', 'THE RAYA', 'general', 0],
+    ['site_tagline', 'PURE ORIGINS. GLOBAL QUALITY.', 'general', 0],
+    ['logo_url', OFFICIAL_LOGO, 'general', 0],
+    ['announcement_enabled', '1', 'announcement', 0],
+    ['announcement_text', 'Exporting 100% Natural Himalayan Pink Salt from Pakistan to the World  ·  International B2B Inquiries Welcome  ·  Custom Private-Label Packaging', 'announcement', 0],
+    ['contact_email', 'exports@theraya.pk', 'contact', 0],
+    ['contact_phone', '+92 300 000 0000', 'contact', 0],
+    ['whatsapp_number', '923000000000', 'contact', 0],
+    ['whatsapp_enabled', '1', 'contact', 0],
+    ['business_address', 'Plot 14, Export Processing & Logistics Zone, Islamabad / Khewra Salt Range, Pakistan', 'contact', 0],
+    ['default_language', 'EN', 'general', 0],
+    ['currency_display', 'USD', 'general', 0],
+    ['export_countries_stat', '40+', 'stats', 0],
+    ['satisfaction_stat', '100%', 'stats', 0],
+    ['experience_stat', '10+', 'stats', 0],
+    ['seo_default_title', 'THE RAYA — Pure Himalayan Pink Salt Exports from Pakistan', 'seo', 0],
+    ['seo_default_description', 'International Himalayan Pink Salt export platform supplying bulk chunks, fine & granular edible grades, salt blocks, lamps, and private-label packaging worldwide.', 'seo', 0],
+    ['analytics_id', '', 'seo', 0],
+    ['maintenance_mode', '0', 'general', 0],
+    ['social_linkedin', 'https://linkedin.com', 'social', 0],
+    ['social_instagram', 'https://instagram.com', 'social', 0],
+    ['social_facebook', 'https://facebook.com', 'social', 0],
+    ['social_youtube', 'https://youtube.com', 'social', 0],
+    ['trusted_partners_json', JSON.stringify([]), 'partners', 0],
+    ['smtp_host', '', 'smtp', 0],
+    ['smtp_port', '587', 'smtp', 0],
+    ['smtp_user', '', 'smtp', 0],
+    ['smtp_pass', '', 'smtp', 1],
+    ['smtp_from', 'exports@theraya.pk', 'smtp', 0],
+  ];
+
+  for (const [k, v, g, sec] of settingsDefaults) {
+    db.prepare(
+      'INSERT OR IGNORE INTO website_settings (setting_key, setting_value, setting_group, is_secret) VALUES (?, ?, ?, ?)'
+    ).run(k, v, g, sec);
+  }
+
+  // 8. Seed Navigation Menus
+  const navCount = (db.prepare('SELECT COUNT(*) as c FROM navigation_menus').get() as { c: number }).c;
+  if (navCount === 0) {
+    const headerItems = [
+      { label: 'Home', url: '/', order: 1 },
+      { label: 'About Us', url: '/about', order: 2 },
+      { label: 'Products', url: '/products', order: 3 },
+      { label: 'Why Pink Salt', url: '/why-pink-salt', order: 4 },
+      { label: 'Export', url: '/export', order: 5 },
+      { label: 'Resources', url: '/resources', order: 6 },
+      { label: 'Contact Us', url: '/contact', order: 7 },
+    ];
+    for (const item of headerItems) {
+      db.prepare('INSERT INTO navigation_menus (location, label, url, sort_order) VALUES (?, ?, ?, ?)').run(
+        'header',
+        item.label,
+        item.url,
+        item.order
+      );
+    }
+  }
+
+  // 9. Seed Homepage Sections (published + draft)
+  const secCount = (db.prepare("SELECT COUNT(*) as c FROM page_sections WHERE page_slug = 'home'").get() as { c: number }).c;
+  if (secCount === 0) {
+    const homeSections = [
+      {
+        key: 'hero',
+        type: 'hero',
+        title: 'Pakistan Pink Salt',
+        subtitle: 'Pure. Natural. Powerful.',
+        content: {
+          kicker: '100% NATURAL | PREMIUM QUALITY',
+          description:
+            'We export premium quality Himalayan Pink Salt from Pakistan to the world with trust, quality, and integrity.',
+          primaryCtaLabel: 'Explore Products',
+          primaryCtaUrl: '/products',
+          secondaryCtaLabel: 'Get a Quote',
+          secondaryCtaUrl: '/quote',
+          image: IMG_HERO,
+          highlights: [
+            { title: 'Proudly From Pakistan', subtitle: 'Direct Khewra Mine Origin' },
+            { title: 'Worldwide Shipping', subtitle: 'FOB, CIF & LCL Freight' },
+            { title: 'Secure Packaging', subtitle: 'Moisture-Lined Export Ready' },
+          ],
+        },
+        order: 1,
+      },
+      {
+        key: 'quality_highlights',
+        type: 'feature_strip',
+        title: 'Quality Highlights',
+        subtitle: '',
+        content: {
+          items: [
+            { title: '100% Natural', subtitle: 'No Additives', icon: 'leaf' },
+            { title: 'Rich in Minerals', subtitle: '84+ Trace Minerals', icon: 'gem' },
+            { title: 'Lab Tested', subtitle: 'Verified Batch Purity', icon: 'flask' },
+            { title: 'Hygienically Processed', subtitle: 'Food-Grade Facilities', icon: 'shield' },
+            { title: 'Custom Packaging', subtitle: 'Retail & Private Label', icon: 'package' },
+            { title: 'Competitive Pricing', subtitle: 'Direct Exporter Value', icon: 'tag' },
+          ],
+        },
+        order: 2,
+      },
+      {
+        key: 'products_range',
+        type: 'products',
+        title: 'Premium Pink Salt Range',
+        subtitle: 'OUR PRODUCTS',
+        content: { ctaLabel: 'View All Products', ctaUrl: '/products' },
+        order: 3,
+      },
+      {
+        key: 'export_solutions',
+        type: 'export_solutions',
+        title: 'Delivering Quality to 40+ Countries Worldwide',
+        subtitle: 'EXPORT SOLUTIONS',
+        content: {
+          description:
+            'We provide complete export solutions with moisture-protected packaging, reliable port dispatch, and full customs documentation support.',
+          bullets: [
+            'Bulk Orders & Wholesale Supply',
+            'Custom Packaging & Private Label',
+            'All Export Documentation Support',
+            'Flexible Payment Terms (TT / LC)',
+          ],
+          ctaLabel: 'Export Information',
+          ctaUrl: '/export',
+          image: IMG_SHIP,
+        },
+        order: 4,
+      },
+      {
+        key: 'why_pink_salt',
+        type: 'minerals',
+        title: "Nature's Gift Packed with Minerals",
+        subtitle: 'WHY PINK SALT?',
+        content: {
+          description:
+            'Formed over 250 million years ago beneath the Himalayan foothills, authentic Khewra pink salt retains natural mineral composition verified by batch lab analysis.',
+          minerals: [
+            { name: 'Calcium', value: '~1.6 g/kg', note: 'Naturally Occurring Mineral', icon: 'bone' },
+            { name: 'Iron', value: '~38.9 mg/kg', note: 'Imparts Natural Rose Hue', icon: 'droplet' },
+            { name: 'Magnesium', value: '~1.06 g/kg', note: 'Trace Element Balance', icon: 'hexagon' },
+            { name: 'Potassium', value: '~3.5 g/kg', note: 'Essential Mineral Salt', icon: 'sparkles' },
+            { name: '84+ Trace Minerals', value: '97.5% NaCl', note: 'Unrefined Halite Crystal', icon: 'award' },
+          ],
+        },
+        order: 5,
+      },
+      {
+        key: 'process_timeline',
+        type: 'timeline',
+        title: 'From Mine to Your Table',
+        subtitle: 'OUR PROCESS',
+        content: {
+          steps: [
+            { step: '01', title: 'Sourced from Himalayan Mines', icon: 'mountain' },
+            { step: '02', title: 'Carefully Mined', icon: 'truck' },
+            { step: '03', title: 'Washed & Purified', icon: 'droplets' },
+            { step: '04', title: 'Dried', icon: 'sun' },
+            { step: '05', title: 'Quality Checked', icon: 'search' },
+            { step: '06', title: 'Packed with Care', icon: 'box' },
+            { step: '07', title: 'Delivered Worldwide', icon: 'ship' },
+          ],
+        },
+        order: 6,
+      },
+      {
+        key: 'about_preview',
+        type: 'split_story',
+        title: 'Rooted in the Khewra Salt Range, Built for Global Trade',
+        subtitle: 'ABOUT THE RAYA',
+        content: {
+          description:
+            'THE RAYA partners directly with licensed Pakistani mines and modern food-grade milling facilities to supply consistent, traceable Himalayan Pink Salt to importers, wholesalers, and private-label brands across five continents.',
+          ctaLabel: 'Learn More About Us',
+          ctaUrl: '/about',
+          image: IMG_MINE,
+        },
+        order: 7,
+      },
+      {
+        key: 'why_choose_raya',
+        type: 'feature_grid',
+        title: 'Why Importers Choose THE RAYA',
+        subtitle: 'OUR COMMITMENT',
+        content: {
+          items: [
+            { title: 'Consistent Product Quality', description: 'Uniform grain screening, optical color sorting, and moisture control on every lot.' },
+            { title: 'Custom Packaging', description: 'Tailored retail pouches, glass grinders, and 25 kg to 1,250 kg bulk sacks.' },
+            { title: 'Bulk Export Capability', description: 'Scalable monthly container capacity via Karachi Port and Port Qasim.' },
+            { title: 'Buyer-Focused Service', description: 'Dedicated export account desk with clear sampling and rapid B2B quoting.' },
+            { title: 'Quality Documentation', description: 'Complete COA, packing list, certificate of origin, and phytosanitary papers.' },
+            { title: 'International Shipping Support', description: 'FOB, CFR, and CIF ocean & air logistics tailored to destination port rules.' },
+          ],
+        },
+        order: 8,
+      },
+      {
+        key: 'testimonials',
+        type: 'testimonials',
+        title: 'Trusted by Buyers Globally',
+        subtitle: 'BUYER FEEDBACK',
+        content: {},
+        order: 9,
+      },
+      {
+        key: 'global_reach',
+        type: 'global_reach',
+        title: 'Global Export Footprint',
+        subtitle: 'WORLDWIDE LOGISTICS',
+        content: {
+          description: 'Active freight corridors from Pakistan to North America, Europe, the Middle East, and Asia-Pacific.',
+        },
+        order: 10,
+      },
+      {
+        key: 'latest_insights',
+        type: 'blog_preview',
+        title: 'Latest Insights & Updates',
+        subtitle: 'FROM OUR BLOG',
+        content: { ctaLabel: 'View All Articles', ctaUrl: '/resources' },
+        order: 11,
+      },
+      {
+        key: 'newsletter',
+        type: 'newsletter',
+        title: "Let's Build a Healthy Business Together",
+        subtitle: 'Subscribe to receive product specification updates, seasonal export schedules, and B2B trade insights.',
+        content: { image: IMG_HERO, buttonLabel: 'Subscribe' },
+        order: 12,
+      },
+      {
+        key: 'trusted_partners',
+        type: 'partners',
+        title: 'Trusted Export Standards & Verified Partners',
+        subtitle: 'TRUSTED PARTNERS',
+        content: {},
+        order: 13,
+      },
+    ];
+
+    for (const draftFlag of [0, 1]) {
+      for (const s of homeSections) {
+        db.prepare(
+          `INSERT INTO page_sections (page_slug, section_key, section_type, title, subtitle, content_json, layout_variant, sort_order, is_enabled, is_draft)
+           VALUES ('home', ?, ?, ?, ?, ?, 'default', ?, 1, ?)`
+        ).run(s.key, s.type, s.title, s.subtitle, JSON.stringify(s.content), s.order, draftFlag);
+      }
+    }
+  }
+
+  // 10. Seed Design Settings (published + draft)
+  const designCount = (db.prepare('SELECT COUNT(*) as c FROM design_settings').get() as { c: number }).c;
+  if (designCount === 0) {
+    const defaultTokens = {
+      primaryColor: '#6E202A',
+      secondaryColor: '#BD7770',
+      accentPink: '#D98594',
+      blushSurface: '#FAF2F1',
+      canvasBg: '#FFFFFF',
+      textCharcoal: '#292426',
+      mutedText: '#777174',
+      headingFont: 'Cormorant Garamond',
+      bodyFont: 'Plus Jakarta Sans',
+      headingScale: 'standard',
+      sectionSpacing: 'comfortable',
+      containerWidth: '1200px',
+      buttonRadius: '8px',
+      cardBorderStyle: 'hairline',
+    };
+    db.prepare('INSERT INTO design_settings (mode, settings_json, is_active) VALUES (?, ?, 1)').run(
+      'published',
+      JSON.stringify(defaultTokens)
+    );
+    db.prepare('INSERT INTO design_settings (mode, settings_json, is_active) VALUES (?, ?, 1)').run(
+      'draft',
+      JSON.stringify(defaultTokens)
+    );
+  }
+
+  // 11. Seed Page Content for Sub-Pages
+  const pageCount = (db.prepare('SELECT COUNT(*) as c FROM page_content').get() as { c: number }).c;
+  if (pageCount === 0) {
+    const pages = [
+      {
+        slug: 'about',
+        title: 'About THE RAYA',
+        seoTitle: 'About Us — Pakistani Himalayan Pink Salt Exporter | THE RAYA',
+        seoDesc: 'Learn about THE RAYA, our direct Khewra Salt Range sourcing in Pakistan, hygienic milling standards, and global B2B export mission.',
+        content: {
+          heroTitle: 'Pure Origins. Global Quality.',
+          heroSubtitle: 'Direct Pakistani Himalayan Pink Salt Exporter',
+          intro:
+            'THE RAYA is a dedicated Pakistani international export enterprise specializing in authentic, unrefined Himalayan Pink Salt sourced from the historic Salt Range of Punjab, Pakistan.',
+          story:
+            'From raw hand-selected rock salt boulders to calibrated food-grade mesh cuts and custom retail grinders, we bridge Pakistan’s ancient mineral heritage with strict modern international supply-chain standards.',
+          mission:
+            'To deliver pure, traceable, laboratory-verified Himalayan Pink Salt to global food brands, wholesalers, and retailers with reliable logistics and transparent documentation.',
+          vision:
+            'To set the international benchmark for Pakistani mineral exports through ethical sourcing, modern hygienic processing, and enduring B2B partnerships.',
+        },
+      },
+      {
+        slug: 'why-pink-salt',
+        title: 'Why Himalayan Pink Salt',
+        seoTitle: 'Why Himalayan Pink Salt — Origin & Mineral Analysis | THE RAYA',
+        seoDesc: 'Explore the geological origin of Pakistani Himalayan Pink Salt, laboratory mineral composition, commercial grades, and frequently asked questions.',
+        content: {
+          heroTitle: 'Formed Over 250 Million Years Beneath the Himalayas',
+          intro:
+            'Authentic Himalayan Pink Salt comes exclusively from the Salt Range in Punjab, Pakistan. Shielded underground for millennia, the crystalline halite remains naturally free of modern ocean microplastics and industrial additives.',
+          faqs: [
+            {
+              q: 'Where is THE RAYA Himalayan Pink Salt sourced?',
+              a: 'All of our pink salt is sourced from licensed mines in the Khewra / Salt Range region of Punjab, Pakistan.',
+            },
+            {
+              q: 'What gives the salt its pink color?',
+              a: 'Trace iron oxide and natural mineral inclusions embedded inside the halite crystal lattice create hues ranging from translucent white-rose to deep coral pink.',
+            },
+            {
+              q: 'Do you add anti-caking agents or bleaching chemicals?',
+              a: 'No. Our edible, fine, granular, and chunk grades are 100% natural and unbleached without chemical anti-caking additives.',
+            },
+            {
+              q: 'Can you supply Certificate of Analysis (COA) for every shipment?',
+              a: 'Yes. Every export batch can be accompanied by a batch COA, Certificate of Origin, Packing List, and Commercial Invoice.',
+            },
+          ],
+        },
+      },
+      {
+        slug: 'export',
+        title: 'Export Information',
+        seoTitle: 'International Salt Export Logistics & Bulk Orders | THE RAYA',
+        seoDesc: 'Global shipping methods, container capacities, Incoterms (FOB/CIF), documentation, and buyer onboarding for bulk pink salt imports.',
+        content: {
+          heroTitle: 'Seamless Container & LCL Exports From Pakistan',
+          intro:
+            'Whether you require a trial LCL pallet or recurring 20ft/40ft Full Container Loads, our export desk handles processing, moisture-barrier packing, customs clearance, and vessel booking.',
+        },
+      },
+      {
+        slug: 'packaging',
+        title: 'Packaging & Private Label',
+        seoTitle: 'Custom Salt Packaging & Private Label OEM | THE RAYA',
+        seoDesc: 'Retail pouches, glass salt grinders, bulk 25kg bags, FIBC jumbo totes, and turnkey private-label branding for international brands.',
+        content: {
+          heroTitle: 'Turnkey Private Label & Bulk Export Packaging',
+          intro:
+            'Launch or expand your Himalayan Pink Salt line with custom-printed pouches, ergonomic grinders, display cartons, or industrial sacks tailored to your market regulations.',
+        },
+      },
+      {
+        slug: 'quality',
+        title: 'Quality & Certifications',
+        seoTitle: 'Quality Control, Lab Testing & Certifications | THE RAYA',
+        seoDesc: 'Inspect THE RAYA quality assurance stages, laboratory mineral testing standards, and verified export compliance documents.',
+        content: {
+          heroTitle: 'Rigorous Quality Assurance From Mine Face to Port',
+          intro:
+            'Every shipment undergoes visual rock sorting, purified brine washing, food-grade milling, magnetic metal detection, sieve verification, and sealed moisture testing.',
+        },
+      },
+      {
+        slug: 'faq',
+        title: 'Frequently Asked Questions',
+        seoTitle: 'Export & Product FAQs | THE RAYA',
+        seoDesc: 'Answers to common B2B buyer questions on MOQ, shipping lead times, private labeling, sample orders, and documentation.',
+        content: {
+          faqs: [
+            { q: 'What is your Minimum Order Quantity (MOQ)?', a: 'For bulk 25 kg bags, our standard FCL is 1 x 20ft container (24–26 MT). Trial LCL shipments from 5–10 MT and sample courier parcels are also available.' },
+            { q: 'How many metric tons fit in a 20ft container?', a: 'Depending on packaging type and destination road-weight limits, a 20ft container holds 24 to 26 MT loose-loaded or 20 to 22 MT palletized.' },
+            { q: 'What payment terms do you accept?', a: 'Standard international terms are Telegraphic Transfer (TT — 50% advance, 50% against B/L copy) or Irrevocable Letter of Credit (L/C at sight) for qualified orders.' },
+            { q: 'What is the typical production lead time?', a: 'Standard bulk orders dispatch within 10–15 business days; custom-printed private-label retail orders take 21–30 days after artwork approval.' },
+          ],
+        },
+      },
+      {
+        slug: 'privacy-policy',
+        title: 'Privacy Policy',
+        seoTitle: 'Privacy Policy | THE RAYA',
+        seoDesc: 'How THE RAYA collects, protects, and uses B2B buyer inquiry and contact information.',
+        content: {
+          body: `THE RAYA respects the confidentiality of every international buyer, importer, and website visitor.\n\n1. Information We Collect: When you submit a Request a Quote form, contact inquiry, or newsletter subscription, we collect only the business details you voluntarily provide (name, company, email, phone/WhatsApp, country, and product specifications).\n\n2. Purpose of Processing: Information is used strictly to prepare B2B quotations, coordinate export samples and logistics, and send requested trade updates.\n\n3. Data Protection & Non-Disclosure: We never sell or rent buyer contact records to third parties. Data is stored with strict access controls and retained only as needed for commercial communication and export compliance.\n\n4. Your Rights: You may request access, correction, or deletion of your contact details at any time by writing to exports@theraya.pk.`,
+        },
+      },
+      {
+        slug: 'terms-and-conditions',
+        title: 'Terms & Conditions',
+        seoTitle: 'Terms & Conditions | THE RAYA',
+        seoDesc: 'Standard B2B export quotation, order, shipping, and website terms of use for THE RAYA.',
+        content: {
+          body: `1. Quotations & Validity: Formal B2B quotations issued by THE RAYA are valid strictly until the stated expiry date due to ocean freight and raw material fluctuations. Issuing a quotation does not constitute a binding sales contract until a signed Proforma Invoice and advance payment or L/C is confirmed.\n\n2. Incoterms & Risk Transfer: All shipments are governed by the agreed ICC Incoterms® 2020 (FOB Karachi, CFR, or CIF Destination Port).\n\n3. Quality Claims: Natural Himalayan rock salt exhibits organic variation in pink shading and crystal veining. Any packaging or specification discrepancy must be reported with photographic evidence and batch numbers within 14 days of port arrival.\n\n4. Intellectual Property: THE RAYA brand name, official logo, and product photography remain the exclusive property of THE RAYA.`,
+        },
+      },
+      {
+        slug: 'shipping-delivery',
+        title: 'Shipping & Delivery',
+        seoTitle: 'Shipping & International Delivery | THE RAYA',
+        seoDesc: 'Ocean freight, air cargo, container loading, moisture protection, and transit timelines from Pakistan.',
+        content: {
+          body: `Ports of Loading: Karachi International Container Terminal (KICT), SAPT, and Port Qasim, Pakistan.\n\nContainer Configurations:\n• 20ft FCL Standard Dry Container: 24–26 MT loose bags / 20–22 MT palletized.\n• 40ft FCL High-Cube: Volume-optimized for lightweight salt lamps and retail cartons.\n• LCL Consolidation & Air Freight: Available for trial orders and urgent commercial samples.\n\nMoisture Protection: All hygroscopic salt shipments utilize inner polyethylene (PE) liners, container desiccant strips, and heat-treated ISPM-15 wooden pallets on request.`,
+        },
+      },
+      {
+        slug: 'cookie-policy',
+        title: 'Cookie Policy',
+        seoTitle: 'Cookie Policy | THE RAYA',
+        seoDesc: 'Cookie and local browser preference usage on THE RAYA export platform.',
+        content: {
+          body: `THE RAYA uses minimal essential browser storage solely to remember your selected display language and preserve security during form submissions. We do not deploy intrusive third-party advertising trackers. If optional analytics are configured by the site administrator, usage metrics remain aggregated.`,
+        },
+      },
+    ];
+
+    for (const pg of pages) {
+      db.prepare(
+        `INSERT INTO page_content (page_slug, page_title, seo_title, seo_description, content_json)
+         VALUES (?, ?, ?, ?, ?)`
+      ).run(pg.slug, pg.title, pg.seoTitle, pg.seoDesc, JSON.stringify(pg.content));
+    }
+  }
+}
