@@ -211,6 +211,84 @@ function rateLimit(keyPrefix, maxRequests, windowMs) {
   };
 }
 
+// server/validation.ts
+var EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+function isValidEmail(email) {
+  return EMAIL_RE.test(String(email || "").trim());
+}
+function isSafeHttpOrRelativeUrl(url) {
+  const trimmed = String(url || "").trim();
+  if (!trimmed) return true;
+  if (trimmed.startsWith("/")) return !trimmed.startsWith("//");
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === "http:" || parsed.protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+function cleanString(value, maxLen = 500) {
+  if (typeof value !== "string") return "";
+  return value.trim().slice(0, maxLen);
+}
+function validateQuoteSubmission(raw) {
+  const errors = {};
+  const websiteHoneypot = cleanString(raw.websiteHoneypot, 200);
+  if (websiteHoneypot) {
+    errors._spam = "Spam check failed.";
+    return { ok: false, errors };
+  }
+  const fullName = cleanString(raw.fullName, 120);
+  const companyName = cleanString(raw.companyName, 160);
+  const businessEmail = cleanString(raw.businessEmail, 160);
+  const phoneWhatsapp = cleanString(raw.phoneWhatsapp, 60);
+  const country = cleanString(raw.country, 100);
+  const productRequired = cleanString(raw.productRequired, 160);
+  const productGrade = cleanString(raw.productGrade, 120);
+  const quantityRequired = cleanString(raw.quantityRequired, 120);
+  const packagingRequirements = cleanString(raw.packagingRequirements, 300);
+  const privateLabelRequired = Boolean(raw.privateLabelRequired);
+  const shippingDestination = cleanString(raw.shippingDestination, 160);
+  const additionalMessage = cleanString(raw.additionalMessage, 2500);
+  if (fullName.length < 2) errors.fullName = "Full name is required (at least 2 characters).";
+  if (companyName.length < 2) errors.companyName = "Company name is required.";
+  if (!isValidEmail(businessEmail)) errors.businessEmail = "Please enter a valid business email address.";
+  if (phoneWhatsapp.length < 6) errors.phoneWhatsapp = "Valid phone or WhatsApp number is required.";
+  if (country.length < 2) errors.country = "Country is required.";
+  if (productRequired.length < 2) errors.productRequired = "Please specify the required product.";
+  if (quantityRequired.length < 1) errors.quantityRequired = "Please specify the required quantity.";
+  if (Object.keys(errors).length > 0) {
+    return { ok: false, errors };
+  }
+  return {
+    ok: true,
+    errors: {},
+    data: {
+      fullName,
+      companyName,
+      businessEmail,
+      phoneWhatsapp,
+      country,
+      productRequired,
+      productGrade,
+      quantityRequired,
+      packagingRequirements,
+      privateLabelRequired,
+      shippingDestination,
+      additionalMessage
+    }
+  };
+}
+function validatePasswordStrength(password) {
+  if (typeof password !== "string" || password.length < 8) {
+    return "Password must be at least 8 characters long.";
+  }
+  if (!/[A-Za-z]/.test(password) || !/[0-9]/.test(password)) {
+    return "Password must contain both letters and numbers.";
+  }
+  return null;
+}
+
 // server/seed.ts
 var IMG_HERO = "/src/assets/images/hero_himalayan_salt_1795883456386.jpg";
 var IMG_CHUNKS_BLOCKS = "/src/assets/images/salt_chunks_blocks_1795883456518.jpg";
@@ -267,13 +345,22 @@ function seedInitialData() {
       }
     }
   }
+  const rawEnvEmail = (process.env.ADMIN_INITIAL_EMAIL || process.env.ADMIN_EMAIL || "").trim().toLowerCase();
+  const configuredAdminEmail = isValidEmail(rawEnvEmail) ? rawEnvEmail : "";
+  const initialAdminEmail = configuredAdminEmail || "info@rayapinksalt.store";
+  const initialAdminPassword = process.env.ADMIN_INITIAL_PASSWORD || process.env.ADMIN_PASSWORD || "";
   const adminCount = db.prepare("SELECT COUNT(*) as c FROM admin_users").get().c;
-  if (adminCount === 0 && process.env.ADMIN_INITIAL_PASSWORD && process.env.ADMIN_INITIAL_PASSWORD.length >= 8) {
+  if (adminCount === 0 && initialAdminPassword.length >= 8) {
     const superRole = roleRows.find((r) => r.slug === "super_admin");
     if (superRole) {
       db.prepare(
         "INSERT OR IGNORE INTO admin_users (full_name, email, password_hash, role_id) VALUES (?, ?, ?, ?)"
-      ).run("THE RAYA Super Admin", "admin@theraya.pk", hashPassword(process.env.ADMIN_INITIAL_PASSWORD), superRole.id);
+      ).run("THE RAYA Super Admin", initialAdminEmail, hashPassword(initialAdminPassword), superRole.id);
+    }
+  } else if (adminCount === 1 && configuredAdminEmail && configuredAdminEmail !== "admin@theraya.pk") {
+    const defaultSeeded = db.prepare("SELECT id FROM admin_users WHERE email = 'admin@theraya.pk' AND full_name = 'THE RAYA Super Admin'").get();
+    if (defaultSeeded) {
+      db.prepare("UPDATE admin_users SET email = ? WHERE id = ?").run(configuredAdminEmail, defaultSeeded.id);
     }
   }
   const catCount = db.prepare("SELECT COUNT(*) as c FROM product_categories").get().c;
@@ -643,7 +730,7 @@ Requesting calibrated sieve samples prior to placing a bulk container order ensu
     ["logo_url", OFFICIAL_LOGO, "general", 0],
     ["announcement_enabled", "1", "announcement", 0],
     ["announcement_text", "Exporting 100% Natural Himalayan Pink Salt from Pakistan to the World  \xB7  International B2B Inquiries Welcome  \xB7  Custom Private-Label Packaging", "announcement", 0],
-    ["contact_email", "exports@theraya.pk", "contact", 0],
+    ["contact_email", initialAdminEmail, "contact", 0],
     ["contact_phone", "+92 300 000 0000", "contact", 0],
     ["whatsapp_number", "923000000000", "contact", 0],
     ["whatsapp_enabled", "1", "contact", 0],
@@ -666,7 +753,7 @@ Requesting calibrated sieve samples prior to placing a bulk container order ensu
     ["smtp_port", "587", "smtp", 0],
     ["smtp_user", "", "smtp", 0],
     ["smtp_pass", "", "smtp", 1],
-    ["smtp_from", "exports@theraya.pk", "smtp", 0]
+    ["smtp_from", process.env.SMTP_FROM || initialAdminEmail, "smtp", 0]
   ];
   for (const [k, v, g, sec] of settingsDefaults) {
     db.prepare(
@@ -1063,86 +1150,6 @@ Moisture Protection: All hygroscopic salt shipments utilize inner polyethylene (
 
 // server/routes/public.ts
 import { Router } from "express";
-
-// server/validation.ts
-var EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
-function isValidEmail(email) {
-  return EMAIL_RE.test(String(email || "").trim());
-}
-function isSafeHttpOrRelativeUrl(url) {
-  const trimmed = String(url || "").trim();
-  if (!trimmed) return true;
-  if (trimmed.startsWith("/")) return !trimmed.startsWith("//");
-  try {
-    const parsed = new URL(trimmed);
-    return parsed.protocol === "http:" || parsed.protocol === "https:";
-  } catch {
-    return false;
-  }
-}
-function cleanString(value, maxLen = 500) {
-  if (typeof value !== "string") return "";
-  return value.trim().slice(0, maxLen);
-}
-function validateQuoteSubmission(raw) {
-  const errors = {};
-  const websiteHoneypot = cleanString(raw.websiteHoneypot, 200);
-  if (websiteHoneypot) {
-    errors._spam = "Spam check failed.";
-    return { ok: false, errors };
-  }
-  const fullName = cleanString(raw.fullName, 120);
-  const companyName = cleanString(raw.companyName, 160);
-  const businessEmail = cleanString(raw.businessEmail, 160);
-  const phoneWhatsapp = cleanString(raw.phoneWhatsapp, 60);
-  const country = cleanString(raw.country, 100);
-  const productRequired = cleanString(raw.productRequired, 160);
-  const productGrade = cleanString(raw.productGrade, 120);
-  const quantityRequired = cleanString(raw.quantityRequired, 120);
-  const packagingRequirements = cleanString(raw.packagingRequirements, 300);
-  const privateLabelRequired = Boolean(raw.privateLabelRequired);
-  const shippingDestination = cleanString(raw.shippingDestination, 160);
-  const additionalMessage = cleanString(raw.additionalMessage, 2500);
-  if (fullName.length < 2) errors.fullName = "Full name is required (at least 2 characters).";
-  if (companyName.length < 2) errors.companyName = "Company name is required.";
-  if (!isValidEmail(businessEmail)) errors.businessEmail = "Please enter a valid business email address.";
-  if (phoneWhatsapp.length < 6) errors.phoneWhatsapp = "Valid phone or WhatsApp number is required.";
-  if (country.length < 2) errors.country = "Country is required.";
-  if (productRequired.length < 2) errors.productRequired = "Please specify the required product.";
-  if (quantityRequired.length < 1) errors.quantityRequired = "Please specify the required quantity.";
-  if (Object.keys(errors).length > 0) {
-    return { ok: false, errors };
-  }
-  return {
-    ok: true,
-    errors: {},
-    data: {
-      fullName,
-      companyName,
-      businessEmail,
-      phoneWhatsapp,
-      country,
-      productRequired,
-      productGrade,
-      quantityRequired,
-      packagingRequirements,
-      privateLabelRequired,
-      shippingDestination,
-      additionalMessage
-    }
-  };
-}
-function validatePasswordStrength(password) {
-  if (typeof password !== "string" || password.length < 8) {
-    return "Password must be at least 8 characters long.";
-  }
-  if (!/[A-Za-z]/.test(password) || !/[0-9]/.test(password)) {
-    return "Password must contain both letters and numbers.";
-  }
-  return null;
-}
-
-// server/routes/public.ts
 var publicRouter = Router();
 function getPublicSettingsMap() {
   const db = getDb();
@@ -1474,9 +1481,12 @@ var installRouter = Router2();
 installRouter.get("/status", (_req, res) => {
   const db = getDb();
   const adminCount = db.prepare("SELECT COUNT(*) as c FROM admin_users").get().c;
+  const locked = isInstallLocked();
+  const envEmail = cleanString(process.env.ADMIN_INITIAL_EMAIL || process.env.ADMIN_EMAIL || "", 160).toLowerCase();
   res.json({
-    locked: isInstallLocked(),
+    locked,
     hasAdmin: adminCount > 0,
+    suggestedAdminEmail: !locked ? isValidEmail(envEmail) ? envEmail : "info@rayapinksalt.store" : void 0,
     runtime: "nodejs",
     nodeVersion: process.version
   });
@@ -1781,9 +1791,11 @@ authRouter.get("/status", (req, res) => {
   const authHeader = req.headers.authorization || "";
   const token = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
   const user = token ? getAuthUserFromToken(token) : null;
+  const envEmail = cleanString(process.env.ADMIN_INITIAL_EMAIL || process.env.ADMIN_EMAIL || "", 160).toLowerCase();
   res.json({
     needsSetup: count === 0,
     installed: isInstallLocked(),
+    suggestedAdminEmail: count === 0 ? isValidEmail(envEmail) ? envEmail : "info@rayapinksalt.store" : void 0,
     user
   });
 });

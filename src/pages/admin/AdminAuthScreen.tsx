@@ -6,12 +6,13 @@ import type { AdminUser } from '../../types/raya';
 
 interface AdminAuthScreenProps {
   needsSetup: boolean;
+  suggestedEmail?: string;
   onAuthenticated: (token: string, user: AdminUser) => void;
 }
 
-export const AdminAuthScreen: React.FC<AdminAuthScreenProps> = ({ needsSetup, onAuthenticated }) => {
+export const AdminAuthScreen: React.FC<AdminAuthScreenProps> = ({ needsSetup, suggestedEmail, onAuthenticated }) => {
   const [fullName, setFullName] = useState('');
-  const [email, setEmail] = useState('');
+  const [email, setEmail] = useState(needsSetup && suggestedEmail ? suggestedEmail : '');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -93,7 +94,7 @@ export const AdminAuthScreen: React.FC<AdminAuthScreenProps> = ({ needsSetup, on
               required
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              placeholder="admin@theraya.pk"
+              placeholder="info@rayapinksalt.store"
               className="w-full px-3.5 py-2.5 rounded-lg border border-[#EAD9D6] text-sm focus:outline-none focus:ring-2 focus:ring-[#6E202A]"
             />
           </div>

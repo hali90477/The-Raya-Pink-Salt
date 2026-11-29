@@ -1,5 +1,6 @@
 import { getDb } from './db.ts';
 import { hashPassword } from './auth.ts';
+import { isValidEmail } from './validation.ts';
 
 export const IMG_HERO = '/src/assets/images/hero_himalayan_salt_1795883456386.jpg';
 export const IMG_CHUNKS_BLOCKS = '/src/assets/images/salt_chunks_blocks_1795883456518.jpg';
@@ -66,14 +67,26 @@ export function seedInitialData(): void {
     }
   }
 
-  // Optional env-configured initial admin
+  // Optional env-configured initial admin (supports ADMIN_INITIAL_EMAIL or ADMIN_EMAIL)
+  const rawEnvEmail = (process.env.ADMIN_INITIAL_EMAIL || process.env.ADMIN_EMAIL || '').trim().toLowerCase();
+  const configuredAdminEmail = isValidEmail(rawEnvEmail) ? rawEnvEmail : '';
+  const initialAdminEmail = configuredAdminEmail || 'info@rayapinksalt.store';
+  const initialAdminPassword = process.env.ADMIN_INITIAL_PASSWORD || process.env.ADMIN_PASSWORD || '';
+
   const adminCount = (db.prepare('SELECT COUNT(*) as c FROM admin_users').get() as { c: number }).c;
-  if (adminCount === 0 && process.env.ADMIN_INITIAL_PASSWORD && process.env.ADMIN_INITIAL_PASSWORD.length >= 8) {
+  if (adminCount === 0 && initialAdminPassword.length >= 8) {
     const superRole = roleRows.find((r) => r.slug === 'super_admin');
     if (superRole) {
       db.prepare(
         'INSERT OR IGNORE INTO admin_users (full_name, email, password_hash, role_id) VALUES (?, ?, ?, ?)'
-      ).run('THE RAYA Super Admin', 'admin@theraya.pk', hashPassword(process.env.ADMIN_INITIAL_PASSWORD), superRole.id);
+      ).run('THE RAYA Super Admin', initialAdminEmail, hashPassword(initialAdminPassword), superRole.id);
+    }
+  } else if (adminCount === 1 && configuredAdminEmail && configuredAdminEmail !== 'admin@theraya.pk') {
+    const defaultSeeded = db
+      .prepare("SELECT id FROM admin_users WHERE email = 'admin@theraya.pk' AND full_name = 'THE RAYA Super Admin'")
+      .get() as { id: number } | undefined;
+    if (defaultSeeded) {
+      db.prepare('UPDATE admin_users SET email = ? WHERE id = ?').run(configuredAdminEmail, defaultSeeded.id);
     }
   }
 
@@ -452,7 +465,7 @@ export function seedInitialData(): void {
     ['logo_url', OFFICIAL_LOGO, 'general', 0],
     ['announcement_enabled', '1', 'announcement', 0],
     ['announcement_text', 'Exporting 100% Natural Himalayan Pink Salt from Pakistan to the World  ·  International B2B Inquiries Welcome  ·  Custom Private-Label Packaging', 'announcement', 0],
-    ['contact_email', 'exports@theraya.pk', 'contact', 0],
+    ['contact_email', initialAdminEmail, 'contact', 0],
     ['contact_phone', '+92 300 000 0000', 'contact', 0],
     ['whatsapp_number', '923000000000', 'contact', 0],
     ['whatsapp_enabled', '1', 'contact', 0],
@@ -475,7 +488,7 @@ export function seedInitialData(): void {
     ['smtp_port', '587', 'smtp', 0],
     ['smtp_user', '', 'smtp', 0],
     ['smtp_pass', '', 'smtp', 1],
-    ['smtp_from', 'exports@theraya.pk', 'smtp', 0],
+    ['smtp_from', process.env.SMTP_FROM || initialAdminEmail, 'smtp', 0],
   ];
 
   for (const [k, v, g, sec] of settingsDefaults) {

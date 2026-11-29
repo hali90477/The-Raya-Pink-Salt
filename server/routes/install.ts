@@ -18,9 +18,12 @@ export const installRouter = Router();
 installRouter.get('/status', (_req, res) => {
   const db = getDb();
   const adminCount = (db.prepare('SELECT COUNT(*) as c FROM admin_users').get() as { c: number }).c;
+  const locked = isInstallLocked();
+  const envEmail = cleanString(process.env.ADMIN_INITIAL_EMAIL || process.env.ADMIN_EMAIL || '', 160).toLowerCase();
   res.json({
-    locked: isInstallLocked(),
+    locked,
     hasAdmin: adminCount > 0,
+    suggestedAdminEmail: !locked ? (isValidEmail(envEmail) ? envEmail : 'info@rayapinksalt.store') : undefined,
     runtime: 'nodejs',
     nodeVersion: process.version,
   });

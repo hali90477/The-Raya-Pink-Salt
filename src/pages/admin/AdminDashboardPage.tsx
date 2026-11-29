@@ -100,6 +100,7 @@ export const AdminDashboardPage: React.FC = () => {
   const [token, setToken] = useState<string | null>(null);
   const [user, setUser] = useState<AdminUser | null>(null);
   const [needsSetup, setNeedsSetup] = useState(false);
+  const [suggestedAdminEmail, setSuggestedAdminEmail] = useState<string | undefined>(undefined);
   const [checkingAuth, setCheckingAuth] = useState(true);
   const [activeTab, setActiveTab] = useState<AdminTabId>('overview');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -112,6 +113,9 @@ export const AdminDashboardPage: React.FC = () => {
       .then((json) => {
         if (json) {
           setNeedsSetup(Boolean(json.needsSetup));
+          if (json.suggestedAdminEmail) {
+            setSuggestedAdminEmail(json.suggestedAdminEmail);
+          }
         }
       })
       .catch(() => undefined)
@@ -155,6 +159,7 @@ export const AdminDashboardPage: React.FC = () => {
     return (
       <AdminAuthScreen
         needsSetup={needsSetup}
+        suggestedEmail={suggestedAdminEmail}
         onAuthenticated={(newToken, authUser) => {
           setToken(newToken);
           setUser(authUser);

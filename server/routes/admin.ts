@@ -74,9 +74,11 @@ authRouter.get('/status', (req, res) => {
   const authHeader = req.headers.authorization || '';
   const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
   const user = token ? getAuthUserFromToken(token) : null;
+  const envEmail = cleanString(process.env.ADMIN_INITIAL_EMAIL || process.env.ADMIN_EMAIL || '', 160).toLowerCase();
   res.json({
     needsSetup: count === 0,
     installed: isInstallLocked(),
+    suggestedAdminEmail: count === 0 ? (isValidEmail(envEmail) ? envEmail : 'info@rayapinksalt.store') : undefined,
     user,
   });
 });

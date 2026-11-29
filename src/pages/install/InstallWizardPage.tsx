@@ -52,15 +52,15 @@ export const InstallWizardPage: React.FC = () => {
 
   const [siteConfig, setSiteConfig] = useState({
     siteName: 'THE RAYA',
-    siteUrl: typeof window !== 'undefined' ? window.location.origin : 'https://theraya.pk',
-    adminEmail: 'exports@theraya.pk',
+    siteUrl: typeof window !== 'undefined' ? window.location.origin : 'https://rayapinksalt.store',
+    adminEmail: 'info@rayapinksalt.store',
     timezone: 'Asia/Karachi',
     defaultLanguage: 'EN',
   });
 
   const [adminConfig, setAdminConfig] = useState({
     fullName: '',
-    superAdminEmail: '',
+    superAdminEmail: 'info@rayapinksalt.store',
     password: '',
     confirmPassword: '',
   });
@@ -75,6 +75,10 @@ export const InstallWizardPage: React.FC = () => {
       .then((r) => r.json())
       .then((json) => {
         setLocked(Boolean(json.locked));
+        if (json.suggestedAdminEmail) {
+          setSiteConfig((prev) => ({ ...prev, adminEmail: json.suggestedAdminEmail }));
+          setAdminConfig((prev) => ({ ...prev, superAdminEmail: json.suggestedAdminEmail }));
+        }
       })
       .catch(() => {})
       .finally(() => setLoadingStatus(false));
@@ -514,7 +518,7 @@ export const InstallWizardPage: React.FC = () => {
                     type="email"
                     value={adminConfig.superAdminEmail}
                     onChange={(e) => setAdminConfig({ ...adminConfig, superAdminEmail: e.target.value })}
-                    placeholder="admin@theraya.pk"
+                    placeholder="info@rayapinksalt.store"
                     className="w-full px-3.5 py-2.5 rounded-lg border border-[#EAD9D6] text-sm"
                   />
                   {fieldErrors.superAdminEmail && <p className="text-xs text-rose-600 mt-1">{fieldErrors.superAdminEmail}</p>}

@@ -46,11 +46,11 @@ export const SiteLayout: React.FC<{ children: React.ReactNode }> = ({ children }
             please reach our trade desk directly.
           </p>
           <a
-            href={`mailto:${settings.contact_email || 'exports@theraya.pk'}`}
+            href={`mailto:${settings.contact_email || 'info@rayapinksalt.store'}`}
             className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#6E202A] text-white text-sm font-medium"
           >
             <Mail className="w-4 h-4" />
-            {settings.contact_email || 'exports@theraya.pk'}
+            {settings.contact_email || 'info@rayapinksalt.store'}
           </a>
         </div>
       </div>
@@ -390,7 +390,7 @@ export const SiteLayout: React.FC<{ children: React.ReactNode }> = ({ children }
                 </div>
                 <div className="flex items-start gap-2">
                   <Mail className="w-3.5 h-3.5 text-[#BD7770] shrink-0 mt-0.5" />
-                  <span>{settings.contact_email || 'exports@theraya.pk'}</span>
+                  <span>{settings.contact_email || 'info@rayapinksalt.store'}</span>
                 </div>
                 <div className="flex items-start gap-2">
                   <MapPin className="w-3.5 h-3.5 text-[#BD7770] shrink-0 mt-0.5" />

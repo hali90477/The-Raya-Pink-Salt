@@ -70,7 +70,7 @@ export const ContactPage: React.FC = () => {
                   <Mail className="w-5 h-5 text-[#6E202A] shrink-0 mt-0.5" />
                   <div>
                     <div className="text-xs text-[#777174]">Official Export Email</div>
-                    <div className="font-medium text-[#292426]">{settings.contact_email || 'exports@theraya.pk'}</div>
+                    <div className="font-medium text-[#292426]">{settings.contact_email || 'info@rayapinksalt.store'}</div>
                   </div>
                 </div>
                 <div className="flex items-start gap-3">
