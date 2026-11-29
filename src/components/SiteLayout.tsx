@@ -26,7 +26,7 @@ export const SiteLayout: React.FC<{ children: React.ReactNode }> = ({ children }
     'Exporting 100% Natural Himalayan Pink Salt from Pakistan to the World  ·  International B2B Inquiries Welcome';
 
   const whatsappEnabled = settings.whatsapp_enabled !== '0' && Boolean(settings.whatsapp_number);
-  const whatsappHref = `https://wa.me/${(settings.whatsapp_number || '923000000000').replace(/[^0-9]/g, '')}?text=${encodeURIComponent(
+  const whatsappHref = `https://wa.me/${(settings.whatsapp_number || '923223895306').replace(/[^0-9]/g, '')}?text=${encodeURIComponent(
     'Hello THE RAYA Export Desk, I would like to inquire about Himalayan Pink Salt exports.'
   )}`;
 
@@ -386,7 +386,12 @@ export const SiteLayout: React.FC<{ children: React.ReactNode }> = ({ children }
               <div className="space-y-2 text-xs text-[#777174]">
                 <div className="flex items-start gap-2">
                   <Phone className="w-3.5 h-3.5 text-[#BD7770] shrink-0 mt-0.5" />
-                  <span>{settings.contact_phone || '+92 300 000 0000'}</span>
+                  <a
+                    href={`tel:${(settings.contact_phone || '+92 322 3895306').replace(/\s+/g, '')}`}
+                    className="hover:text-[#6E202A] transition-colors"
+                  >
+                    {settings.contact_phone || '+92 322 3895306'}
+                  </a>
                 </div>
                 <div className="flex items-start gap-2">
                   <Mail className="w-3.5 h-3.5 text-[#BD7770] shrink-0 mt-0.5" />

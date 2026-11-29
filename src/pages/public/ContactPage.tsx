@@ -77,7 +77,12 @@ export const ContactPage: React.FC = () => {
                   <Phone className="w-5 h-5 text-[#6E202A] shrink-0 mt-0.5" />
                   <div>
                     <div className="text-xs text-[#777174]">Telephone</div>
-                    <div className="font-medium text-[#292426]">{settings.contact_phone || '+92 300 000 0000'}</div>
+                    <a
+                      href={`tel:${(settings.contact_phone || '+92 322 3895306').replace(/\s+/g, '')}`}
+                      className="font-medium text-[#292426] hover:text-[#6E202A] transition-colors"
+                    >
+                      {settings.contact_phone || '+92 322 3895306'}
+                    </a>
                   </div>
                 </div>
                 <div className="flex items-start gap-3">
@@ -85,12 +90,12 @@ export const ContactPage: React.FC = () => {
                   <div>
                     <div className="text-xs text-[#777174]">WhatsApp Trade Desk</div>
                     <a
-                      href={`https://wa.me/${(settings.whatsapp_number || '923000000000').replace(/[^0-9]/g, '')}`}
+                      href={`https://wa.me/${(settings.whatsapp_number || '923223895306').replace(/[^0-9]/g, '')}`}
                       target="_blank"
                       rel="noreferrer"
                       className="font-medium text-[#6E202A] hover:underline"
                     >
-                      +{settings.whatsapp_number || '923000000000'}
+                      +{settings.whatsapp_number || '923223895306'}
                     </a>
                   </div>
                 </div>

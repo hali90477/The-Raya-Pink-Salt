@@ -466,8 +466,8 @@ export async function seedInitialData(): Promise<void> {
     ['announcement_enabled', '1', 'announcement', 0],
     ['announcement_text', 'Exporting 100% Natural Himalayan Pink Salt from Pakistan to the World  ·  International B2B Inquiries Welcome  ·  Custom Private-Label Packaging', 'announcement', 0],
     ['contact_email', initialAdminEmail, 'contact', 0],
-    ['contact_phone', '+92 300 000 0000', 'contact', 0],
-    ['whatsapp_number', '923000000000', 'contact', 0],
+    ['contact_phone', '+92 322 3895306', 'contact', 0],
+    ['whatsapp_number', '923223895306', 'contact', 0],
     ['whatsapp_enabled', '1', 'contact', 0],
     ['business_address', 'Plot 14, Export Processing & Logistics Zone, Islamabad / Khewra Salt Range, Pakistan', 'contact', 0],
     ['default_language', 'EN', 'general', 0],
@@ -496,6 +496,14 @@ export async function seedInitialData(): Promise<void> {
       'INSERT OR IGNORE INTO website_settings (setting_key, setting_value, setting_group, is_secret) VALUES (?, ?, ?, ?)'
     ).run(k, v, g, sec);
   }
+
+  // Upgrade legacy placeholder contact numbers to official company details
+  await db.prepare(
+    "UPDATE website_settings SET setting_value = '+92 322 3895306' WHERE setting_key = 'contact_phone' AND (setting_value = '+92 300 000 0000' OR setting_value = '' OR setting_value IS NULL)"
+  ).run();
+  await db.prepare(
+    "UPDATE website_settings SET setting_value = '923223895306' WHERE setting_key = 'whatsapp_number' AND (setting_value = '923000000000' OR setting_value = '' OR setting_value IS NULL)"
+  ).run();
 
   // 8. Seed Navigation Menus
   const navCount = Number((await db.prepare('SELECT COUNT(*) as c FROM navigation_menus').get<{ c: number }>())?.c ?? 0);

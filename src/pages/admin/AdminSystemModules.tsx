@@ -253,11 +253,11 @@ export const AdminSettingsAndSeoPanel: React.FC<{ apiFetch: ApiFetchFn; mode: 's
             </div>
             <div>
               <label className="block font-medium mb-1">Phone Number</label>
-              <input value={settings.contact_phone || ''} onChange={(e) => setSettings({ ...settings, contact_phone: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-[#EAD9D6]" />
+              <input value={settings.contact_phone || ''} onChange={(e) => setSettings({ ...settings, contact_phone: e.target.value })} placeholder="+92 322 3895306" className="w-full px-3 py-2 rounded-lg border border-[#EAD9D6]" />
             </div>
             <div>
               <label className="block font-medium mb-1">WhatsApp Number (digits only)</label>
-              <input value={settings.whatsapp_number || ''} onChange={(e) => setSettings({ ...settings, whatsapp_number: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-[#EAD9D6]" />
+              <input value={settings.whatsapp_number || ''} onChange={(e) => setSettings({ ...settings, whatsapp_number: e.target.value })} placeholder="923223895306" className="w-full px-3 py-2 rounded-lg border border-[#EAD9D6]" />
             </div>
             <label className="flex items-center gap-2 font-medium pt-1">
               <input type="checkbox" checked={settings.maintenance_mode === '1'} onChange={(e) => setSettings({ ...settings, maintenance_mode: e.target.checked ? '1' : '0' })} />
