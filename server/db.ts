@@ -1,6 +1,9 @@
 import fs from 'node:fs';
+import { createRequire } from 'node:module';
 import path from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
+import type { DatabaseSync as DatabaseSyncType } from 'node:sqlite';
+
+const require = createRequire(import.meta.url);
 
 const appRootCandidates = [
   process.cwd(),
@@ -16,7 +19,7 @@ const MIGRATIONS_DIR = path.resolve(APP_ROOT, 'server', 'migrations');
 const DB_PATH = path.join(DATA_DIR, 'theraya.db');
 const INSTALL_LOCK_PATH = path.join(DATA_DIR, '.install.lock');
 
-let dbInstance: DatabaseSync | null = null;
+let dbInstance: DatabaseSyncType | null = null;
 
 export function ensureAppDirectories(): void {
   fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -27,9 +30,19 @@ export function ensureAppDirectories(): void {
   fs.mkdirSync(path.join(UPLOADS_DIR, 'general'), { recursive: true });
 }
 
-export function getDb(): DatabaseSync {
+export function getDb(): DatabaseSyncType {
   if (!dbInstance) {
     ensureAppDirectories();
+    let DatabaseSync: typeof DatabaseSyncType;
+    try {
+      ({ DatabaseSync } = require('node:sqlite') as { DatabaseSync: typeof DatabaseSyncType });
+    } catch (err) {
+      throw new Error(
+        `node:sqlite is unavailable on Node ${process.version}. In Hostinger, select Node.js 24 (or add NODE_OPTIONS=--experimental-sqlite). Original error: ${
+          err instanceof Error ? err.message : String(err)
+        }`
+      );
+    }
     dbInstance = new DatabaseSync(DB_PATH);
     dbInstance.exec('PRAGMA foreign_keys = ON;');
     dbInstance.exec('PRAGMA journal_mode = WAL;');

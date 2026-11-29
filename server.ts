@@ -9,9 +9,15 @@ import { installRouter } from './server/routes/install.ts';
 import { adminRouter, authRouter } from './server/routes/admin.ts';
 
 async function startServer() {
-  ensureAppDirectories();
-  runMigrations();
-  seedInitialData();
+  let startupDbError: string | null = null;
+  try {
+    ensureAppDirectories();
+    runMigrations();
+    seedInitialData();
+  } catch (err) {
+    startupDbError = err instanceof Error ? err.message : String(err);
+    console.error('[THE RAYA] Startup database error:', startupDbError);
+  }
 
   const app = express();
   const PORT = Number(process.env.PORT) || 3000;
@@ -85,16 +91,28 @@ async function startServer() {
     );
   });
 
+  // Health check
+  app.get('/api/health', (_req, res) => {
+    if (startupDbError) {
+      res.status(503).json({ ok: false, nodeVersion: process.version, error: startupDbError });
+      return;
+    }
+    res.json({ ok: true, nodeVersion: process.version });
+  });
+
+  app.use('/api', (req, res, next) => {
+    if (startupDbError && req.path !== '/health') {
+      res.status(503).json({ error: startupDbError });
+      return;
+    }
+    next();
+  });
+
   // API Routes
   app.use('/api/public', publicRouter);
   app.use('/api/install', installRouter);
   app.use('/api/auth', authRouter);
   app.use('/api/admin', adminRouter);
-
-  // Health check
-  app.get('/api/health', (_req, res) => {
-    res.json({ ok: true });
-  });
 
   // API 404 handler
   app.use('/api', (_req, res) => {
@@ -107,43 +125,13 @@ async function startServer() {
     path.resolve(import.meta.dirname, 'dist'),
     path.resolve(import.meta.dirname, '..', 'dist'),
   ];
-  let distDir = distCandidates.find((dir) => fs.existsSync(path.join(dir, 'index.html'))) || distCandidates[0];
-  let distIndex = path.join(distDir, 'index.html');
+  const distDir = distCandidates.find((dir) => fs.existsSync(path.join(dir, 'index.html'))) || distCandidates[0];
+  const distIndex = path.join(distDir, 'index.html');
   const entryScript = process.argv[1] || '';
   const isCompiledServerJs = path.basename(entryScript).endsWith('.js');
   const useProdStatic =
     process.env.NODE_ENV === 'production' ||
     (isCompiledServerJs && fs.existsSync(distIndex));
-
-  if (useProdStatic && !fs.existsSync(distIndex)) {
-    const rootCandidates = [
-      process.cwd(),
-      import.meta.dirname,
-      path.resolve(import.meta.dirname, '..'),
-    ];
-    const appRoot =
-      rootCandidates.find((dir) => fs.existsSync(path.join(dir, 'index.html')) && fs.existsSync(path.join(dir, 'src'))) ||
-      process.cwd();
-    const targetDist = path.resolve(appRoot, 'dist');
-    console.log('[THE RAYA] Production dist/index.html not found; running automatic Vite build...');
-    try {
-      const { build: viteBuild } = await import('vite');
-      await viteBuild({
-        root: appRoot,
-        configFile: fs.existsSync(path.join(appRoot, 'vite.config.ts'))
-          ? path.join(appRoot, 'vite.config.ts')
-          : undefined,
-        build: { outDir: targetDist, emptyOutDir: true },
-      });
-      if (fs.existsSync(path.join(targetDist, 'index.html'))) {
-        distDir = targetDist;
-        distIndex = path.join(targetDist, 'index.html');
-        console.log('[THE RAYA] Automatic Vite build completed successfully.');
-      }
-    } catch (buildErr) {
-      console.error('[THE RAYA] Automatic Vite build failed:', buildErr);
-    }
-  }
 
   if (!useProdStatic) {
     const { createServer: createViteServer } = await import('vite');
