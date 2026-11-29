@@ -108,8 +108,19 @@ export const HomePage: React.FC = () => {
       case 'hero': {
         const highlights = Array.isArray(content.highlights) ? content.highlights : [];
         return (
-          <section key={section.id} className="relative overflow-hidden bg-gradient-to-br from-white via-[#FAF2F1]/70 to-[#F6E6E4]">
-            <div className="max-w-[1200px] mx-auto px-4 sm:px-6 py-12 lg:py-20">
+          <section key={section.id} className="relative overflow-hidden bg-[#FAF2F1]">
+            {/* Background Image with Smokey Fade Edges */}
+            <div className="absolute inset-0 z-0 select-none pointer-events-none">
+              <SafeImage
+                src={content.image}
+                alt="Himalayan pink salt crystals and mountains background"
+                className="w-full h-full object-cover object-center opacity-85"
+              />
+              {/* Smokey fade / radial gradient overlay to seamlessly mix left text and right background */}
+              <div className="absolute inset-0 bg-gradient-to-r from-white via-white/85 to-transparent sm:via-white/70" />
+            </div>
+
+            <div className="relative z-10 max-w-[1200px] mx-auto px-4 sm:px-6 py-14 lg:py-24">
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
                 {/* Left Column */}
                 <div className="lg:col-span-6 space-y-6">
@@ -130,26 +141,26 @@ export const HomePage: React.FC = () => {
                   <div className="flex flex-wrap items-center gap-4 pt-1">
                     <Link
                       to={content.primaryCtaUrl || '/products'}
-                      className="inline-flex items-center gap-2 px-6 py-3 rounded-[var(--raya-radius)] bg-[#6E202A] hover:bg-[#581820] text-white text-sm font-medium transition-colors whitespace-nowrap"
+                      className="inline-flex items-center gap-2 px-6 py-3 rounded-[var(--raya-radius)] bg-[#6E202A] hover:bg-[#581820] text-white text-sm font-medium transition-colors whitespace-nowrap shadow-sm"
                     >
                       {content.primaryCtaLabel || t('exploreProducts')}
                       <ArrowRight className="w-4 h-4" />
                     </Link>
                     <Link
                       to={content.secondaryCtaUrl || '/quote'}
-                      className="inline-flex items-center gap-2 px-6 py-3 rounded-[var(--raya-radius)] bg-white border border-[#BD7770] text-[#6E202A] hover:bg-[#FAF2F1] text-sm font-medium transition-colors whitespace-nowrap"
+                      className="inline-flex items-center gap-2 px-6 py-3 rounded-[var(--raya-radius)] bg-white/90 backdrop-blur-xs border border-[#BD7770] text-[#6E202A] hover:bg-[#FAF2F1] text-sm font-medium transition-colors whitespace-nowrap shadow-xs"
                     >
                       {content.secondaryCtaLabel || t('getQuote')}
                     </Link>
                   </div>
 
-                  {/* Supporting Trust Highlights */}
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-4 border-t border-[#EAD9D6]">
+                  {/* Supporting Trust Highlights with Pakistan Flag icon for Proudly From Pakistan */}
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-4 border-t border-[#EAD9D6]/80">
                     {highlights.map((h: { title: string; subtitle: string }, idx: number) => (
                       <div key={idx} className="flex items-start gap-2.5">
-                        <span className="w-8 h-8 rounded-full bg-white border border-[#EAD9D6] flex items-center justify-center shrink-0 text-[#6E202A]">
+                        <span className="w-8 h-8 rounded-full bg-white border border-[#EAD9D6] flex items-center justify-center shrink-0 text-[#6E202A] overflow-hidden shadow-xs">
                           {idx === 0 ? (
-                            <Mountain className="w-4 h-4" />
+                            <span className="text-sm select-none" role="img" aria-label="Pakistan Flag">🇵🇰</span>
                           ) : idx === 1 ? (
                             <Globe className="w-4 h-4" />
                           ) : (
@@ -165,16 +176,8 @@ export const HomePage: React.FC = () => {
                   </div>
                 </div>
 
-                {/* Right Column: Editorial Himalayan Pink Salt Photography */}
-                <div className="lg:col-span-6">
-                  <div className="relative rounded-2xl overflow-hidden border border-[#EAD9D6] shadow-sm aspect-[4/3] lg:aspect-[16/11]">
-                    <SafeImage
-                      src={content.image}
-                      alt="Himalayan pink salt crystals in artisan wooden bowl with Himalayan mountains"
-                      className="w-full h-full object-cover"
-                    />
-                  </div>
-                </div>
+                {/* Right Column: Seamless background blend */}
+                <div className="lg:col-span-6 hidden lg:block" />
               </div>
             </div>
           </section>
