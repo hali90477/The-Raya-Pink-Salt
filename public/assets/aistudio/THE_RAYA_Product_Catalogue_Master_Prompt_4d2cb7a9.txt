@@ -1,0 +1,171 @@
+THE RAYA
+COMPLETE PRODUCT CATALOGUE, DATABASE & MANAGEMENT SPECIFICATION
+Purpose: Build a complete, scalable Himalayan Pink Salt catalogue for THE RAYA, a premium Pakistani brand and exporter. Serve international B2B buyers, wholesalers, importers, distributors, retailers, food manufacturers, hospitality businesses and retail customers.
+DATA INTEGRITY RULE: Never invent laboratory results, certifications, availability, manufacturing capabilities, prices, export claims or compliance status. Use editable fields and mark missing data as “Not provided”, “To be verified” or “Contact for specifications”.
+1. Main product categories
+Create 10 main categories. Each needs a landing page, subcategories, relevant product cards, category-specific filters, descriptions and product detail pages.
+01 — Edible Himalayan Pink Salt
+Pink Salt Powder: Extra Fine Powder; Fine Powder; Ultra Fine Powder; Industrial Fine Powder
+Fine Pink Salt: Extra Fine; Fine; Table Fine; Custom Fine
+Medium & Coarse Pink Salt: Medium Grain; Coarse Grain; Extra Coarse; Large Grain
+Pink Salt Granules: 0.1–1 mm; 1–2 mm; 2–3 mm; 2–5 mm; 5–7 mm; 5–10 mm
+Pink Salt Crystals & Chunks: Small Chunks; Medium Chunks; Large Chunks; Extra Large Lumps; Natural Crystal Rocks
+Gourmet & Specialty Salt: Pink Salt Flakes; Smoked Pink Salt; Garlic Pink Salt; Herb Pink Salt; Chilli Pink Salt; Lemon Pink Salt; BBQ Pink Salt
+Natural Colour Variations: Light Pink; Medium Pink; Dark Pink; White Himalayan Salt
+02 — Himalayan Salt Lamps
+Products: Natural Shape; Cube; Sphere; Pyramid; Cylinder; Artistic Carved; Heart; Flower; Tree; Animal; Basket; Fire Bowl; USB; Night Lights; Custom Designed Salt Lamps
+03 — Salt Candle Holders
+Products: Natural Shape; Round; Square; Heart; Star; Flower; Pyramid; Cone; Artistic Carved; Metal Stand; Premium Candle Holder Sets
+04 — Salt Bowls & Serveware
+Products: Salt Bowls; Serving Bowls; Salt Plates; Salt Platters; Salt Trays; Salt Cups; Salt Shot Glasses; Salt Mortar & Pestle; Decorative Vases; Decorative Dishes
+05 — Salt Tiles, Bricks & Wall Panels
+Products: Himalayan Salt Tiles; Salt Bricks; Salt Wall Panels; Backlit Salt Panels; Solid Salt Blocks; Salt Cladding; Decorative Salt Sheets; Custom Salt Wall Products
+06 — Salt Cooking Collection
+Products: Salt Cooking Slabs; Salt Grilling Blocks; Salt Serving Plates; Salt Chopping Boards; Salt Shot Glasses; Salt Mortar & Pestle; Salt Grinders; Salt Shakers; Salt Storage Jars; Gourmet Salt Gift Sets
+07 — Bath & Spa Collection
+Products: Himalayan Pink Bath Salt; Bath Soak Crystals; Foot Soak Salt; Salt Soap Bars; Salt Scrubs; Spa Salt Packs; Massage Salt Stones; Bath Gift Sets
+08 — Decorative Salt Collection
+Products: Salt Sculptures; Animal Figures; Heart Decorations; Flower Decorations; Salt Lanterns; Decorative Salt Baskets; Salt Ornaments; Salt Gift Sets; Custom Carved Salt Pieces
+09 — Animal Salt Licks
+Products: Horse Salt Licks; Cattle Salt Licks; Sheep Salt Licks; Goat Salt Licks; Rope Salt Licks; Custom Animal Salt Blocks
+10 — Industrial & Bulk Salt
+Products: Industrial Rock Salt; Raw Himalayan Salt Rocks; Fine Bulk Salt; Coarse Bulk Salt; Industrial Granules; Large Salt Blocks; Bulk Natural Salt; Custom Industrial Salt Grades
+2. Category-specific product information
+Edible salt: Product name, SKU, description, grade, colour, appearance, grain/particle size (mm or mesh), texture, ingredients, processing method, moisture, sodium chloride %, water-insoluble matter, chemical composition, heavy-metal testing, microbiological testing where applicable, nutrition information where required, food-safety information, origin, packaging, weights, MOQ, storage, batch/lot number, COA availability and export documents. Flavoured salts need separate ingredients, allergens, additives and nutrition declarations.
+Salt lamps: Model/SKU, shape, design, colour, natural/carved finish, weight, height, width, base material/dimensions, bulb type/wattage, voltage, plug type, cable length, electrical compliance, packaging dimensions, carton quantity, gross/net weight, manual, safety instructions, MOQ and customization.
+Candle holders: Shape, design, weight, dimensions, height, width, candle opening diameter/compatibility, colour, finish, base material, packaging, MOQ and customization.
+Bowls & serveware: Shape, dimensions, weight, colour, surface finish, food-contact suitability, usage/care instructions, packaging, carton quantity, MOQ and customization. Clearly distinguish food-contact products from decorative-only products.
+Tiles, bricks & panels: Length, width, thickness, weight per piece, colour, surface/edge finish, natural variations, dimensional tolerances, pieces/carton, square metres/carton where applicable, installation instructions, backlighting compatibility, pallet/crate details, MOQ and custom dimensions.
+Cooking collection: Dimensions, weight, shape, thickness, colour, finish, food-contact suitability, heating suitability, usage instructions, tested temperature limitations, thermal-shock precautions, care/cleaning, packaging and MOQ. Do not make unsupported heat-resistance or food-safety claims.
+Bath & spa: Formulation, ingredients, net weight, texture, fragrance, colour, directions, skin-contact warnings, packaging, shelf life where applicable, batch number, cosmetic compliance and MOQ.
+Decorative collection: Shape, design, weight, dimensions, colour, carving style, finish, packaging, fragility level, MOQ and customization.
+Animal salt licks: Intended animal type, weight, dimensions, mineral composition, sodium chloride content, rope/mounting option, packaging, feed-related compliance, batch information and MOQ. Keep separate from human edible salt.
+Industrial & bulk: Industrial grade, grain/particle size, colour, NaCl content, moisture, insoluble matter, chemical composition, purity, packaging, bulk availability, MOQ, loading capacity, export documents and destination requirements. Never call industrial-grade salt human food-grade unless appropriately processed and verified.
+3. Product variants and attribute system
+Build a flexible variation system. Each product can have combinations of attributes; do not create unnecessary duplicate products for every pack size.
+Edible salt: colour, grain size, mesh, weight, packaging and grade.
+Salt lamps: shape, size, weight, colour, base and electrical configuration.
+Candle holders: shape, size, weight, design and finish.
+Salt tiles: length, width, thickness, finish and colour.
+Bath products: formulation, fragrance, weight and packaging.
+Animal salt licks: animal type, weight, shape and mineral composition.
+Every variation supports a unique SKU, individual images, specific specifications, packaging details, availability, MOQ and variant-specific documents where applicable.
+Only show relevant attributes for the selected category. Voltage is for electrical products; mesh size is for particle-graded products.
+4. Packaging management
+Edible products: Sachets; stand-up pouches; resealable zip pouches; kraft pouches with suitable food-grade liners; glass jars; PET jars; shaker bottles; grinder bottles; refill packs; food-service bags; bulk bags.
+Decorative products: Individual retail boxes; premium rigid boxes; magnetic gift boxes; die-cut boxes; protective foam or moulded-pulp inserts; corrugated boxes; double-wall export cartons; wooden crates.
+Bath & spa: Glass jars; cosmetic jars; PET containers; stand-up pouches; sachets; paper soap wraps; cosmetic cartons; gift boxes.
+Bulk & industrial: Kraft paper bags; multi-layer paper bags; woven PP bags; food-grade lined bags; jumbo bags; palletized cartons; wooden crates.
+Suggested configurable pack sizes: 10g, 20g, 50g, 100g, 200g, 250g, 400g, 500g, 750g, 1kg, 2kg, 5kg, 10kg, 20kg, 25kg, 50kg, 500kg and 1000kg. These are suggestions, not guaranteed availability.
+Packaging fields: material, type, net weight, gross weight, dimensions, inner/outer packaging, units per carton, carton dimensions/weight, pallet quantity, custom branding, private label, barcode and food-contact compliance where applicable.
+5. Product detail page structure
+Product overview: gallery, product name, SKU, category/subcategory, short description, grade, origin and availability.
+Product variations: selectable types, colours, sizes, weights, packaging and category-specific attributes.
+Technical specifications: clean table showing only relevant specifications.
+Quality information: processing, quality control, laboratory testing, COA, relevant certifications and batch traceability.
+Packaging options: packaging images, formats, weight options, custom packaging and private-label availability.
+Export information: MOQ, production lead time, samples, bulk orders, shipping methods, export documentation and destination requirements.
+Documents: specification sheet, COA, SDS where applicable, certificates where available and product catalogue PDF.
+Inquiry actions: Request a Quote, Request a Sample, Contact Sales and WhatsApp Inquiry.
+Related products: relevant items from the same category and complementary products.
+6. Catalogue search and filters
+Global filters: main category, subcategory, product type, colour, grade, packaging type, available weight, availability, private-label availability and MOQ range.
+Edible salt: grain size, mesh, colour, food grade, packaging and weight.
+Salt lamps: shape, weight, height, base material and electrical type.
+Decorative products: product type, shape, finish, dimensions and weight.
+Salt tiles: length, width, thickness and finish.
+Bath & spa: product form, fragrance, weight and packaging.
+Industrial: grade, particle size, bulk packaging and MOQ.
+Only show filters relevant to the selected category. Include search, sorting, pagination or load-more and clear-filter controls.
+7. B2B export and quotation system
+A buyer must be able to open a product, select a variation, enter quantity, choose packaging, specify customization, enter destination country and company details, then submit an inquiry.
+Form fields: full name, company name, business email, phone/WhatsApp, country, product, SKU, variation, quantity, preferred packaging, private-label requirement, destination port and additional requirements.
+Actions: Request a Quote, Request a Sample, Bulk Inquiry, Private Label Inquiry and WhatsApp Contact.
+Admin statuses: New, Pending, In Progress, Quotation Sent, Negotiation, Approved, Rejected and Completed.
+Allow administrators to create/send professional quotations and export them as PDF.
+Never invent product prices, freight or taxes. Use actual configured business data.
+8. Product admin dashboard
+Add, edit, delete and duplicate products.
+Create/manage categories, subcategories and product types.
+Manage variants and category-specific attributes.
+Upload multiple images and videos.
+Manage technical, chemical and packaging specifications.
+Set weights, MOQ, availability and export information.
+Upload COAs, certificates and other documents.
+Manage related products, SEO fields and publish/unpublish status.
+Preview product pages.
+Use dynamic category-based forms: edible salt shows food/lab fields; lamps show dimensions/electrical fields; tiles show dimensions/thickness/installation fields.
+Provide reusable templates and a custom attribute builder so categories can be extended without code changes.
+Do not show every specification field in every product form.
+9. Database architecture
+Use the existing backend and database. If Supabase is already configured, extend it using migrations, indexes, foreign keys and row-level security. Do not create a second disconnected database.
+product_categories
+product_subcategories
+products
+product_variants
+product_attributes
+product_attribute_values
+product_images
+product_videos
+product_packaging
+product_specifications
+product_quality_reports
+product_certifications
+product_documents
+product_related_products
+product_inquiries
+quotation_requests
+quotations
+product_inventory (only if inventory is enabled)
+Every record needs appropriate relationships, timestamps and unique identifiers. Secure admin-only operations and uploaded documents with appropriate permissions.
+10. Product images and visual design
+Use the official THE RAYA logo without altering it.
+Brand palette: deep burgundy/maroon, cream/ivory and rose-gold accents.
+Use premium minimalist typography and an elegant Himalayan-inspired visual language.
+Use high-quality product photography, consistent aspect ratios, multiple angles, clear variations, packaging photography and lifestyle images where relevant.
+Never use unrelated or misleading images. Every product should have its own gallery.
+Where real photography is unavailable, use clearly marked placeholders in the admin panel. Do not present generated placeholders as actual product photos.
+11. Product content and SEO
+Each product needs SEO title, meta description, SEO-friendly slug, short and full description, main keyword, relevant keywords, image alt text, structured product information and category breadcrumbs.
+Write professional descriptions for international buyers.
+Avoid unsupported medical, nutritional or therapeutic claims. Do not claim that pink salt cures diseases, detoxifies the body or provides clinically proven health benefits without valid evidence and legal authorization.
+12. Packaging label information
+Create editable label templates by product type.
+Edible labels: logo, product name, net weight, ingredients, nutrition declaration where required, origin, batch, best-before date where applicable, storage, manufacturer/exporter, barcode and destination-market declarations.
+Decorative labels: product name, SKU, dimensions, weight, material, care instructions, electrical details where applicable, safety warnings, origin and barcode.
+Bath/cosmetic labels: product name, ingredients, directions, warnings, net content, batch, responsible-business information and required regulatory declarations.
+All label fields must be configurable. Do not assume one country's label rules apply worldwide.
+13. Website navigation
+Edible Pink Salt
+Salt Lamps
+Candle Holders
+Salt Bowls & Serveware
+Salt Tiles & Bricks
+Cooking Collection
+Bath & Spa
+Decorative Collection
+Animal Salt Licks
+Industrial & Bulk Salt
+Also provide View All Products, Request Bulk Quote, Private Label Solutions and Download Product Catalogue. Use a clean mega-menu with relevant product imagery and short category descriptions.
+14. Performance and responsiveness
+Support desktop, laptop, tablet and mobile.
+Responsive product grids and mobile-friendly filters.
+Optimized images and fast product-page loading.
+Functional search, pagination/load-more, accessible forms, loading states, empty states and error handling.
+Prevent specification tables overflowing on mobile; use stacked layouts or horizontal scrolling where appropriate.
+15. Quality assurance and completion criteria
+Test all 10 categories and their subcategories.
+Test product creation, editing, variants and category-specific forms.
+Test packaging configuration and image uploads.
+Test technical specifications and document upload/download.
+Test search, filters and product detail pages.
+Test quotation forms and admin quotation management.
+Verify database relationships, permissions and security.
+Test SEO fields and empty/unavailable states.
+Test mobile responsiveness on common screen sizes.
+Ensure every product displays correct information and only relevant specifications.
+Do not create fake products with invented laboratory values, certifications or claims.
+Do not leave buttons, filters, forms or admin controls non-functional.
+Do not stop at a visual prototype; implement and test the working system in the existing project.
+Final deliverable
+Deliver a premium, scalable, professional Himalayan Pink Salt export catalogue for THE RAYA. International buyers must be able to explore products, understand specifications, compare variations, view packaging, download relevant documents and submit bulk export inquiries. Administrators must be able to manage the catalogue without a developer for routine updates. Maintain the official THE RAYA brand identity and existing website design throughout.

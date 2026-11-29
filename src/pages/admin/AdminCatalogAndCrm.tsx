@@ -250,6 +250,17 @@ export const AdminProductsPanel: React.FC<{ apiFetch: ApiFetchFn }> = ({ apiFetc
     }
   };
 
+  const deleteCategory = async (id: number) => {
+    if (!window.confirm('Are you sure you want to delete this category? Products in this category will be unassigned.')) return;
+    const res = await apiFetch(`/api/admin/categories/${id}`, { method: 'DELETE' });
+    if (res.ok) {
+      await load();
+    } else {
+      const err = await res.json().catch(() => ({}));
+      setMsg(err.error || 'Failed to delete category.');
+    }
+  };
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -270,11 +281,19 @@ export const AdminProductsPanel: React.FC<{ apiFetch: ApiFetchFn }> = ({ apiFetc
 
       {/* Categories Strip */}
       <div className="bg-white border border-[#EAD9D6] rounded-xl p-4 space-y-3">
-        <div className="text-xs font-semibold uppercase tracking-wider text-[#777174]">Product Categories</div>
+        <div className="text-xs font-semibold uppercase tracking-wider text-[#777174]">Product Categories (Saved in Database)</div>
         <div className="flex flex-wrap gap-2 items-center">
           {categories.map((c) => (
-            <span key={c.id} className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#FAF2F1] text-xs font-medium">
+            <span key={c.id} className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#FAF2F1] border border-[#EAD9D6] text-xs font-medium text-[#292426]">
               {c.name}
+              <button
+                type="button"
+                onClick={() => void deleteCategory(c.id)}
+                className="text-rose-600 hover:text-rose-800 p-0.5 rounded transition-colors"
+                title="Delete category"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+              </button>
             </span>
           ))}
           <div className="flex items-center gap-2 ml-auto">
