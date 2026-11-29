@@ -3014,11 +3014,36 @@ Sitemap: ${baseUrl}/sitemap.xml
     path3.resolve(import.meta.dirname, "dist"),
     path3.resolve(import.meta.dirname, "..", "dist")
   ];
-  const distDir = distCandidates.find((dir) => fs4.existsSync(path3.join(dir, "index.html"))) || distCandidates[0];
-  const distIndex = path3.join(distDir, "index.html");
+  let distDir = distCandidates.find((dir) => fs4.existsSync(path3.join(dir, "index.html"))) || distCandidates[0];
+  let distIndex = path3.join(distDir, "index.html");
   const entryScript = process.argv[1] || "";
   const isCompiledServerJs = path3.basename(entryScript).endsWith(".js");
   const useProdStatic = process.env.NODE_ENV === "production" || isCompiledServerJs && fs4.existsSync(distIndex);
+  if (useProdStatic && !fs4.existsSync(distIndex)) {
+    const rootCandidates = [
+      process.cwd(),
+      import.meta.dirname,
+      path3.resolve(import.meta.dirname, "..")
+    ];
+    const appRoot = rootCandidates.find((dir) => fs4.existsSync(path3.join(dir, "index.html")) && fs4.existsSync(path3.join(dir, "src"))) || process.cwd();
+    const targetDist = path3.resolve(appRoot, "dist");
+    console.log("[THE RAYA] Production dist/index.html not found; running automatic Vite build...");
+    try {
+      const { build: viteBuild } = await import("vite");
+      await viteBuild({
+        root: appRoot,
+        configFile: fs4.existsSync(path3.join(appRoot, "vite.config.ts")) ? path3.join(appRoot, "vite.config.ts") : void 0,
+        build: { outDir: targetDist, emptyOutDir: true }
+      });
+      if (fs4.existsSync(path3.join(targetDist, "index.html"))) {
+        distDir = targetDist;
+        distIndex = path3.join(targetDist, "index.html");
+        console.log("[THE RAYA] Automatic Vite build completed successfully.");
+      }
+    } catch (buildErr) {
+      console.error("[THE RAYA] Automatic Vite build failed:", buildErr);
+    }
+  }
   if (!useProdStatic) {
     const { createServer: createViteServer } = await import("vite");
     const vite = await createViteServer({

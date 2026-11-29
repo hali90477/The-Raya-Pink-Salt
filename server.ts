@@ -107,13 +107,43 @@ async function startServer() {
     path.resolve(import.meta.dirname, 'dist'),
     path.resolve(import.meta.dirname, '..', 'dist'),
   ];
-  const distDir = distCandidates.find((dir) => fs.existsSync(path.join(dir, 'index.html'))) || distCandidates[0];
-  const distIndex = path.join(distDir, 'index.html');
+  let distDir = distCandidates.find((dir) => fs.existsSync(path.join(dir, 'index.html'))) || distCandidates[0];
+  let distIndex = path.join(distDir, 'index.html');
   const entryScript = process.argv[1] || '';
   const isCompiledServerJs = path.basename(entryScript).endsWith('.js');
   const useProdStatic =
     process.env.NODE_ENV === 'production' ||
     (isCompiledServerJs && fs.existsSync(distIndex));
+
+  if (useProdStatic && !fs.existsSync(distIndex)) {
+    const rootCandidates = [
+      process.cwd(),
+      import.meta.dirname,
+      path.resolve(import.meta.dirname, '..'),
+    ];
+    const appRoot =
+      rootCandidates.find((dir) => fs.existsSync(path.join(dir, 'index.html')) && fs.existsSync(path.join(dir, 'src'))) ||
+      process.cwd();
+    const targetDist = path.resolve(appRoot, 'dist');
+    console.log('[THE RAYA] Production dist/index.html not found; running automatic Vite build...');
+    try {
+      const { build: viteBuild } = await import('vite');
+      await viteBuild({
+        root: appRoot,
+        configFile: fs.existsSync(path.join(appRoot, 'vite.config.ts'))
+          ? path.join(appRoot, 'vite.config.ts')
+          : undefined,
+        build: { outDir: targetDist, emptyOutDir: true },
+      });
+      if (fs.existsSync(path.join(targetDist, 'index.html'))) {
+        distDir = targetDist;
+        distIndex = path.join(targetDist, 'index.html');
+        console.log('[THE RAYA] Automatic Vite build completed successfully.');
+      }
+    } catch (buildErr) {
+      console.error('[THE RAYA] Automatic Vite build failed:', buildErr);
+    }
+  }
 
   if (!useProdStatic) {
     const { createServer: createViteServer } = await import('vite');
