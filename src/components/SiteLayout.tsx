@@ -361,7 +361,6 @@ export const SiteLayout: React.FC<{ children: React.ReactNode }> = ({ children }
                 <li><Link to="/resources" className="hover:text-[#6E202A]">Trade Resources & Blog</Link></li>
                 <li><Link to="/faq" className="hover:text-[#6E202A]">FAQs</Link></li>
                 <li><Link to="/contact" className="hover:text-[#6E202A]">Contact Us</Link></li>
-                <li><Link to="/admin" className="hover:text-[#6E202A]">Admin Portal</Link></li>
               </ul>
             </div>
 
