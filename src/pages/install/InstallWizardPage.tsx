@@ -75,6 +75,9 @@ export const InstallWizardPage: React.FC = () => {
       .then((r) => r.json())
       .then((json) => {
         setLocked(Boolean(json.locked));
+        if (json.dbDialect === 'mysql') {
+          setDbConfig((prev) => ({ ...prev, mode: 'mysql' }));
+        }
         if (json.suggestedAdminEmail) {
           setSiteConfig((prev) => ({ ...prev, adminEmail: json.suggestedAdminEmail }));
           setAdminConfig((prev) => ({ ...prev, superAdminEmail: json.suggestedAdminEmail }));
@@ -320,8 +323,8 @@ export const InstallWizardPage: React.FC = () => {
                     dbConfig.mode === 'sqlite' ? 'border-[#6E202A] bg-[#FAF2F1]' : 'border-[#EAD9D6]'
                   }`}
                 >
-                  <div className="font-semibold text-[#292426]">Embedded Relational SQLite (Active Container)</div>
-                  <div className="text-[#777174] mt-0.5">Uses /data/theraya.db with WAL & foreign keys.</div>
+                  <div className="font-semibold text-[#292426]">Active Backend DB (SQLite / Env MySQL)</div>
+                  <div className="text-[#777174] mt-0.5">Uses configured Hostinger MySQL pool or local /data/theraya.db.</div>
                 </button>
                 <button
                   type="button"
@@ -330,8 +333,8 @@ export const InstallWizardPage: React.FC = () => {
                     dbConfig.mode === 'mysql' ? 'border-[#6E202A] bg-[#FAF2F1]' : 'border-[#EAD9D6]'
                   }`}
                 >
-                  <div className="font-semibold text-[#292426]">MySQL 8 / MariaDB (cPanel Target)</div>
-                  <div className="text-[#777174] mt-0.5">Validate credentials for cPanel PHP 8.2 deployment.</div>
+                  <div className="font-semibold text-[#292426]">Hostinger MySQL / MariaDB Test</div>
+                  <div className="text-[#777174] mt-0.5">Verify live MySQL host, database, user, and password connection.</div>
                 </button>
               </div>
 

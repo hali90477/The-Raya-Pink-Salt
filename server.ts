@@ -1,8 +1,9 @@
 import 'dotenv/config';
-import express from 'express';
+import express, { type NextFunction, type Request, type Response } from 'express';
 import fs from 'node:fs';
 import path from 'node:path';
 import { ensureAppDirectories, getDb, getPaths, runMigrations } from './server/db.ts';
+import { asyncHandler } from './server/auth.ts';
 import { seedInitialData } from './server/seed.ts';
 import { publicRouter } from './server/routes/public.ts';
 import { installRouter } from './server/routes/install.ts';
@@ -10,10 +11,12 @@ import { adminRouter, authRouter } from './server/routes/admin.ts';
 
 async function startServer() {
   let startupDbError: string | null = null;
+  let dbDialect: 'mysql' | 'sqlite' | 'unknown' = 'unknown';
   try {
     ensureAppDirectories();
-    runMigrations();
-    seedInitialData();
+    dbDialect = getDb().dialect;
+    await runMigrations();
+    await seedInitialData();
   } catch (err) {
     startupDbError = err instanceof Error ? err.message : String(err);
     console.error('[THE RAYA] Startup database error:', startupDbError);
@@ -45,7 +48,7 @@ async function startServer() {
     );
   });
 
-  app.get('/sitemap.xml', (req, res) => {
+  app.get('/sitemap.xml', asyncHandler(async (req, res) => {
     const baseUrl = (process.env.APP_URL || `${req.protocol}://${req.get('host')}`).replace(/\/$/, '');
     const db = getDb();
     const staticPaths = [
@@ -65,39 +68,39 @@ async function startServer() {
       '/terms-and-conditions',
       '/cookie-policy',
     ];
-    const products = db.prepare('SELECT slug, updated_at FROM products WHERE is_published = 1').all() as {
+    const products = await db.prepare('SELECT slug, updated_at FROM products WHERE is_published = 1').all<{
       slug: string;
       updated_at: string;
-    }[];
-    const posts = db.prepare("SELECT slug, updated_at FROM blog_posts WHERE status = 'published'").all() as {
+    }>();
+    const posts = await db.prepare("SELECT slug, updated_at FROM blog_posts WHERE status = 'published'").all<{
       slug: string;
       updated_at: string;
-    }[];
+    }>();
 
     const urls = [
       ...staticPaths.map((p) => `<url><loc>${baseUrl}${p}</loc><changefreq>weekly</changefreq></url>`),
       ...products.map(
         (p) =>
-          `<url><loc>${baseUrl}/products/${p.slug}</loc><lastmod>${(p.updated_at || '').slice(0, 10)}</lastmod></url>`
+          `<url><loc>${baseUrl}/products/${p.slug}</loc><lastmod>${String(p.updated_at || '').slice(0, 10)}</lastmod></url>`
       ),
       ...posts.map(
         (b) =>
-          `<url><loc>${baseUrl}/resources/${b.slug}</loc><lastmod>${(b.updated_at || '').slice(0, 10)}</lastmod></url>`
+          `<url><loc>${baseUrl}/resources/${b.slug}</loc><lastmod>${String(b.updated_at || '').slice(0, 10)}</lastmod></url>`
       ),
     ].join('\n  ');
 
     res.type('application/xml').send(
       `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n  ${urls}\n</urlset>`
     );
-  });
+  }));
 
   // Health check
   app.get('/api/health', (_req, res) => {
     if (startupDbError) {
-      res.status(503).json({ ok: false, nodeVersion: process.version, error: startupDbError });
+      res.status(503).json({ ok: false, dbDialect, nodeVersion: process.version, error: startupDbError });
       return;
     }
-    res.json({ ok: true, nodeVersion: process.version });
+    res.json({ ok: true, dbDialect, nodeVersion: process.version });
   });
 
   app.use('/api', (req, res, next) => {
@@ -117,6 +120,14 @@ async function startServer() {
   // API 404 handler
   app.use('/api', (_req, res) => {
     res.status(404).json({ error: 'API endpoint not found.' });
+  });
+
+  // Global error handler (must sit after API routes)
+  app.use((err: unknown, req: Request, res: Response, _next: NextFunction) => {
+    const message = err instanceof Error ? err.message : 'Internal server error.';
+    console.error('[THE RAYA] Request error:', req.method, req.originalUrl, message);
+    if (res.headersSent) return;
+    res.status(500).json({ error: req.path.startsWith('/api') ? message : 'Unexpected server error.' });
   });
 
   // Vite dev middleware or production static build
@@ -152,7 +163,7 @@ async function startServer() {
   }
 
   app.listen(PORT, '0.0.0.0', () => {
-    console.log(`THE RAYA server listening on http://localhost:${PORT}`);
+    console.log(`THE RAYA server listening on http://localhost:${PORT} (DB: ${dbDialect})`);
   });
 }
 

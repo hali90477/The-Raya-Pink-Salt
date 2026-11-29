@@ -8,6 +8,7 @@ import path3 from "node:path";
 import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
+import mysql from "mysql2/promise";
 var require2 = createRequire(import.meta.url);
 var appRootCandidates = [
   process.cwd(),
@@ -20,7 +21,108 @@ var UPLOADS_DIR = path.resolve(APP_ROOT, "uploads");
 var MIGRATIONS_DIR = path.resolve(APP_ROOT, "server", "migrations");
 var DB_PATH = path.join(DATA_DIR, "theraya.db");
 var INSTALL_LOCK_PATH = path.join(DATA_DIR, ".install.lock");
+function getMysqlConfig() {
+  const dbUrl = (process.env.DATABASE_URL || "").trim();
+  if (dbUrl && /^mysql2?:\/\//i.test(dbUrl)) {
+    try {
+      const parsed = new URL(dbUrl);
+      const database2 = parsed.pathname.replace(/^\//, "");
+      if (parsed.hostname && database2 && parsed.username) {
+        return {
+          host: parsed.hostname,
+          port: Number(parsed.port) || 3306,
+          database: database2,
+          user: decodeURIComponent(parsed.username),
+          password: decodeURIComponent(parsed.password || ""),
+          ssl: process.env.DB_SSL === "true" || parsed.searchParams.get("ssl") === "true"
+        };
+      }
+    } catch {
+    }
+  }
+  const host = (process.env.DB_HOST || process.env.MYSQL_HOST || "").trim();
+  const database = (process.env.DB_NAME || process.env.DB_DATABASE || process.env.MYSQL_DATABASE || "").trim();
+  const user = (process.env.DB_USER || process.env.DB_USERNAME || process.env.MYSQL_USER || "").trim();
+  const password = process.env.DB_PASSWORD ?? process.env.DB_PASS ?? process.env.MYSQL_PASSWORD ?? "";
+  const port = Number(process.env.DB_PORT || process.env.MYSQL_PORT || 3306);
+  if (!host || !database || !user) return null;
+  return {
+    host,
+    port: Number.isFinite(port) && port > 0 ? port : 3306,
+    database,
+    user,
+    password,
+    ssl: process.env.DB_SSL === "true"
+  };
+}
+function translateSqlForMysql(sql) {
+  return sql.replace(/\bINSERT\s+OR\s+IGNORE\s+INTO\b/gi, "INSERT IGNORE INTO").replace(/\bdatetime\s*\(\s*'now'\s*\)/gi, "UTC_TIMESTAMP()").replace(/\bsqlite_version\s*\(\s*\)/gi, "VERSION()").replace(
+    /ON\s+CONFLICT\s*\(\s*setting_key\s*\)\s*DO\s+UPDATE\s+SET\s+setting_value\s*=\s*excluded\.setting_value\s*,\s*updated_at\s*=\s*(?:UTC_TIMESTAMP\(\)|datetime\s*\(\s*'now'\s*\))/gi,
+    "ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value), updated_at = UTC_TIMESTAMP()"
+  ).replace(
+    /ON\s+CONFLICT\s*\(\s*setting_key\s*\)\s*DO\s+UPDATE\s+SET\s+setting_value\s*=\s*excluded\.setting_value/gi,
+    "ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)"
+  );
+}
 var dbInstance = null;
+var mysqlPool = null;
+function createMysqlClient(pool) {
+  return {
+    dialect: "mysql",
+    prepare(sql) {
+      const translated = translateSqlForMysql(sql);
+      return {
+        async get(...params) {
+          const [rows] = await pool.query(translated, params);
+          return rows[0];
+        },
+        async all(...params) {
+          const [rows] = await pool.query(translated, params);
+          return rows;
+        },
+        async run(...params) {
+          const [res] = await pool.query(translated, params);
+          return {
+            lastInsertRowid: Number(res.insertId || 0),
+            changes: Number(res.affectedRows || 0)
+          };
+        }
+      };
+    },
+    async exec(sql) {
+      const statements = sql.split(/;\s*(?:\r?\n|$)/).map((s) => s.trim()).filter((s) => s.length > 0 && !s.startsWith("--"));
+      for (const stmt of statements) {
+        await pool.query(stmt);
+      }
+    }
+  };
+}
+function createSqliteClient(rawDb) {
+  return {
+    dialect: "sqlite",
+    prepare(sql) {
+      const stmt = rawDb.prepare(sql);
+      return {
+        async get(...params) {
+          return stmt.get(...params);
+        },
+        async all(...params) {
+          return stmt.all(...params);
+        },
+        async run(...params) {
+          const res = stmt.run(...params);
+          return {
+            lastInsertRowid: Number(res.lastInsertRowid || 0),
+            changes: Number(res.changes || 0)
+          };
+        }
+      };
+    },
+    async exec(sql) {
+      rawDb.exec(sql);
+    }
+  };
+}
 function ensureAppDirectories() {
   fs.mkdirSync(DATA_DIR, { recursive: true });
   fs.mkdirSync(UPLOADS_DIR, { recursive: true });
@@ -32,38 +134,93 @@ function ensureAppDirectories() {
 function getDb() {
   if (!dbInstance) {
     ensureAppDirectories();
+    const mysqlCfg = getMysqlConfig();
+    if (mysqlCfg) {
+      mysqlPool = mysql.createPool({
+        host: mysqlCfg.host,
+        port: mysqlCfg.port,
+        database: mysqlCfg.database,
+        user: mysqlCfg.user,
+        password: mysqlCfg.password,
+        charset: "utf8mb4",
+        dateStrings: true,
+        waitForConnections: true,
+        connectionLimit: 10,
+        connectTimeout: 1e4,
+        ssl: mysqlCfg.ssl ? { rejectUnauthorized: true } : void 0
+      });
+      dbInstance = createMysqlClient(mysqlPool);
+      return dbInstance;
+    }
     let DatabaseSync;
     try {
       ({ DatabaseSync } = require2("node:sqlite"));
     } catch (err) {
       throw new Error(
-        `node:sqlite is unavailable on Node ${process.version}. In Hostinger, select Node.js 24 (or add NODE_OPTIONS=--experimental-sqlite). Original error: ${err instanceof Error ? err.message : String(err)}`
+        `No Hostinger MySQL credentials found (DB_HOST/DB_NAME/DB_USER) and node:sqlite is unavailable on Node ${process.version}. Add Hostinger MySQL credentials in Environment Variables or use Node 24. Original error: ${err instanceof Error ? err.message : String(err)}`
       );
     }
-    dbInstance = new DatabaseSync(DB_PATH);
-    dbInstance.exec("PRAGMA foreign_keys = ON;");
-    dbInstance.exec("PRAGMA journal_mode = WAL;");
+    const rawDb = new DatabaseSync(DB_PATH);
+    rawDb.exec("PRAGMA foreign_keys = ON;");
+    rawDb.exec("PRAGMA journal_mode = WAL;");
+    dbInstance = createSqliteClient(rawDb);
   }
   return dbInstance;
 }
-function runMigrations() {
+async function testMysqlConnection(cfg) {
+  try {
+    const conn = await mysql.createConnection({
+      host: cfg.host,
+      port: cfg.port,
+      database: cfg.database,
+      user: cfg.user,
+      password: cfg.password,
+      connectTimeout: 6e3
+    });
+    const [rows] = await conn.query("SELECT VERSION() as v");
+    await conn.end();
+    return { ok: true, version: String(rows[0]?.v || "MySQL") };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : "MySQL connection failed." };
+  }
+}
+async function runMigrations() {
   const db = getDb();
-  db.exec(`
+  if (db.dialect === "mysql") {
+    await db.exec(`
+      CREATE TABLE IF NOT EXISTS schema_migrations (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        version VARCHAR(64) NOT NULL UNIQUE,
+        applied_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+    `);
+    const appliedRows2 = await db.prepare("SELECT version FROM schema_migrations").all();
+    const applied2 = new Set(appliedRows2.map((r) => r.version));
+    const mysqlSchemaPath = path.join(MIGRATIONS_DIR, "001_mysql.sql");
+    if (!applied2.has("001_mysql.sql") && fs.existsSync(mysqlSchemaPath)) {
+      const sql = fs.readFileSync(mysqlSchemaPath, "utf8");
+      await db.exec(sql);
+      await db.prepare("INSERT IGNORE INTO schema_migrations (version) VALUES (?)").run("001_mysql.sql");
+      return ["001_mysql.sql"];
+    }
+    return [];
+  }
+  await db.exec(`
     CREATE TABLE IF NOT EXISTS schema_migrations (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       version TEXT NOT NULL UNIQUE,
       applied_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
   `);
-  const files = fs.existsSync(MIGRATIONS_DIR) ? fs.readdirSync(MIGRATIONS_DIR).filter((f) => f.endsWith(".sql")).sort() : [];
-  const appliedRows = db.prepare("SELECT version FROM schema_migrations").all();
+  const files = fs.existsSync(MIGRATIONS_DIR) ? fs.readdirSync(MIGRATIONS_DIR).filter((f) => f.endsWith(".sql") && !f.includes("mysql")).sort() : [];
+  const appliedRows = await db.prepare("SELECT version FROM schema_migrations").all();
   const applied = new Set(appliedRows.map((r) => r.version));
   const newlyApplied = [];
   for (const file of files) {
     if (applied.has(file)) continue;
     const sql = fs.readFileSync(path.join(MIGRATIONS_DIR, file), "utf8");
-    db.exec(sql);
-    db.prepare("INSERT INTO schema_migrations (version) VALUES (?)").run(file);
+    await db.exec(sql);
+    await db.prepare("INSERT INTO schema_migrations (version) VALUES (?)").run(file);
     newlyApplied.push(file);
   }
   return newlyApplied;
@@ -96,6 +253,11 @@ function getPaths() {
 
 // server/auth.ts
 import crypto from "node:crypto";
+function asyncHandler(fn) {
+  return (req, res, next) => {
+    Promise.resolve(fn(req, res, next)).catch(next);
+  };
+}
 function hashPassword(password) {
   const salt = crypto.randomBytes(16).toString("hex");
   const derived = crypto.scryptSync(password, salt, 64).toString("hex");
@@ -113,24 +275,32 @@ function verifyPassword(password, storedHash) {
 function hashToken(token) {
   return crypto.createHash("sha256").update(token).digest("hex");
 }
-function createSession(userId, ip, userAgent) {
+function formatUtcDatetime(date) {
+  return date.toISOString().slice(0, 19).replace("T", " ");
+}
+function parseUtcDatetime(raw) {
+  if (raw instanceof Date) return raw.getTime();
+  const s = String(raw || "").trim();
+  if (!s) return 0;
+  return new Date(s.includes("T") ? s : `${s.replace(" ", "T")}Z`).getTime();
+}
+async function createSession(userId, ip, userAgent) {
   const db = getDb();
   const token = crypto.randomBytes(32).toString("hex");
   const tokenHash = hashToken(token);
-  const expiresAt = new Date(Date.now() + 1e3 * 60 * 60 * 24 * 7).toISOString();
-  db.prepare(
-    "INSERT INTO admin_sessions (user_id, token_hash, ip_address, user_agent, expires_at) VALUES (?, ?, ?, ?, ?)"
-  ).run(userId, tokenHash, ip.slice(0, 80), userAgent.slice(0, 240), expiresAt);
-  return { token, expiresAt };
+  const expiresDate = new Date(Date.now() + 1e3 * 60 * 60 * 24 * 7);
+  const expiresAtDb = formatUtcDatetime(expiresDate);
+  await db.prepare("INSERT INTO admin_sessions (user_id, token_hash, ip_address, user_agent, expires_at) VALUES (?, ?, ?, ?, ?)").run(userId, tokenHash, ip.slice(0, 80), userAgent.slice(0, 240), expiresAtDb);
+  return { token, expiresAt: expiresDate.toISOString() };
 }
-function deleteSessionByToken(token) {
+async function deleteSessionByToken(token) {
   const db = getDb();
-  db.prepare("DELETE FROM admin_sessions WHERE token_hash = ?").run(hashToken(token));
+  await db.prepare("DELETE FROM admin_sessions WHERE token_hash = ?").run(hashToken(token));
 }
-function getAuthUserFromToken(token) {
+async function getAuthUserFromToken(token) {
   if (!token) return null;
   const db = getDb();
-  const row = db.prepare(
+  const row = await db.prepare(
     `SELECT u.id, u.full_name, u.email, u.is_active, r.slug as role_slug, r.name as role_name, s.expires_at, r.id as role_id
        FROM admin_sessions s
        JOIN admin_users u ON u.id = s.user_id
@@ -138,11 +308,11 @@ function getAuthUserFromToken(token) {
        WHERE s.token_hash = ?`
   ).get(hashToken(token));
   if (!row || !row.is_active) return null;
-  if (new Date(row.expires_at).getTime() < Date.now()) {
-    db.prepare("DELETE FROM admin_sessions WHERE token_hash = ?").run(hashToken(token));
+  if (parseUtcDatetime(row.expires_at) < Date.now()) {
+    await db.prepare("DELETE FROM admin_sessions WHERE token_hash = ?").run(hashToken(token));
     return null;
   }
-  const perms = db.prepare(
+  const perms = await db.prepare(
     `SELECT p.perm_key
        FROM role_permissions rp
        JOIN permissions p ON p.id = rp.permission_id
@@ -164,13 +334,14 @@ function requireAuth(req, res, next) {
     res.status(401).json({ error: "Authentication required." });
     return;
   }
-  const user = getAuthUserFromToken(token);
-  if (!user) {
-    res.status(401).json({ error: "Session expired or invalid." });
-    return;
-  }
-  req.authUser = user;
-  next();
+  getAuthUserFromToken(token).then((user) => {
+    if (!user) {
+      res.status(401).json({ error: "Session expired or invalid." });
+      return;
+    }
+    req.authUser = user;
+    next();
+  }).catch(next);
 }
 function requirePermission(permKey) {
   return (req, res, next) => {
@@ -186,12 +357,12 @@ function requirePermission(permKey) {
     res.status(403).json({ error: `Permission denied: requires ${permKey}.` });
   };
 }
-function logActivity(params) {
+async function logActivity(params) {
   try {
     const db = getDb();
-    db.prepare(
+    await db.prepare(
       `INSERT INTO activity_logs (user_id, user_email, action, entity_type, entity_id, details, ip_address, status)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
     ).run(
       params.userId ?? null,
       params.userEmail ?? "",
@@ -312,7 +483,7 @@ var IMG_LAMP = "/src/assets/images/himalayan_salt_lamp_1795883455844.jpg";
 var IMG_SHIP = "/src/assets/images/cargo_export_ship_1795883457344.jpg";
 var IMG_MINE = "/src/assets/images/himalayan_salt_mine_1795883456622.jpg";
 var OFFICIAL_LOGO = "/assets/aistudio/file_000000009368820b89c7ec43a7a6edab_d3283cd1.png";
-function seedInitialData() {
+async function seedInitialData() {
   const db = getDb();
   const roles = [
     { slug: "super_admin", name: "Super Admin", description: "Full unrestricted system, security, user, and backup control." },
@@ -321,7 +492,7 @@ function seedInitialData() {
     { slug: "sales_manager", name: "Sales Manager", description: "Manage B2B inquiries, CRM notes, quotations, and export destinations." }
   ];
   for (const r of roles) {
-    db.prepare("INSERT OR IGNORE INTO roles (slug, name, description) VALUES (?, ?, ?)").run(r.slug, r.name, r.description);
+    await db.prepare("INSERT OR IGNORE INTO roles (slug, name, description) VALUES (?, ?, ?)").run(r.slug, r.name, r.description);
   }
   const perms = [
     { key: "dashboard.view", label: "View Dashboard", module: "Dashboard" },
@@ -341,10 +512,10 @@ function seedInitialData() {
     { key: "security.manage", label: "Security Logs & Backups", module: "Security" }
   ];
   for (const p of perms) {
-    db.prepare("INSERT OR IGNORE INTO permissions (perm_key, label, module) VALUES (?, ?, ?)").run(p.key, p.label, p.module);
+    await db.prepare("INSERT OR IGNORE INTO permissions (perm_key, label, module) VALUES (?, ?, ?)").run(p.key, p.label, p.module);
   }
-  const roleRows = db.prepare("SELECT id, slug FROM roles").all();
-  const permRows = db.prepare("SELECT id, perm_key FROM permissions").all();
+  const roleRows = await db.prepare("SELECT id, slug FROM roles").all();
+  const permRows = await db.prepare("SELECT id, perm_key FROM permissions").all();
   const permMap = new Map(permRows.map((p) => [p.perm_key, p.id]));
   const rolePerms = {
     super_admin: perms.map((p) => p.key),
@@ -356,7 +527,7 @@ function seedInitialData() {
     for (const key of rolePerms[role.slug] || []) {
       const pid = permMap.get(key);
       if (pid) {
-        db.prepare("INSERT OR IGNORE INTO role_permissions (role_id, permission_id) VALUES (?, ?)").run(role.id, pid);
+        await db.prepare("INSERT OR IGNORE INTO role_permissions (role_id, permission_id) VALUES (?, ?)").run(role.id, pid);
       }
     }
   }
@@ -364,21 +535,21 @@ function seedInitialData() {
   const configuredAdminEmail = isValidEmail(rawEnvEmail) ? rawEnvEmail : "";
   const initialAdminEmail = configuredAdminEmail || "info@rayapinksalt.store";
   const initialAdminPassword = process.env.ADMIN_INITIAL_PASSWORD || process.env.ADMIN_PASSWORD || "";
-  const adminCount = db.prepare("SELECT COUNT(*) as c FROM admin_users").get().c;
+  const adminCount = Number((await db.prepare("SELECT COUNT(*) as c FROM admin_users").get())?.c ?? 0);
   if (adminCount === 0 && initialAdminPassword.length >= 8) {
     const superRole = roleRows.find((r) => r.slug === "super_admin");
     if (superRole) {
-      db.prepare(
+      await db.prepare(
         "INSERT OR IGNORE INTO admin_users (full_name, email, password_hash, role_id) VALUES (?, ?, ?, ?)"
       ).run("THE RAYA Super Admin", initialAdminEmail, hashPassword(initialAdminPassword), superRole.id);
     }
   } else if (adminCount === 1 && configuredAdminEmail && configuredAdminEmail !== "admin@theraya.pk") {
-    const defaultSeeded = db.prepare("SELECT id FROM admin_users WHERE email = 'admin@theraya.pk' AND full_name = 'THE RAYA Super Admin'").get();
+    const defaultSeeded = await db.prepare("SELECT id FROM admin_users WHERE email = 'admin@theraya.pk' AND full_name = 'THE RAYA Super Admin'").get();
     if (defaultSeeded) {
-      db.prepare("UPDATE admin_users SET email = ? WHERE id = ?").run(configuredAdminEmail, defaultSeeded.id);
+      await db.prepare("UPDATE admin_users SET email = ? WHERE id = ?").run(configuredAdminEmail, defaultSeeded.id);
     }
   }
-  const catCount = db.prepare("SELECT COUNT(*) as c FROM product_categories").get().c;
+  const catCount = Number((await db.prepare("SELECT COUNT(*) as c FROM product_categories").get())?.c ?? 0);
   if (catCount === 0) {
     const categories = [
       { name: "Pink Salt Chunks", slug: "pink-salt-chunks", desc: "Hand-selected natural rock salt chunks for food mills, brine, and wellness.", img: IMG_CHUNKS_BLOCKS, order: 1 },
@@ -389,11 +560,11 @@ function seedInitialData() {
       { name: "Pink Salt Edible", slug: "pink-salt-edible", desc: "Export-ready retail and wholesale edible Himalayan pink salt pouches and jars.", img: IMG_HERO, order: 6 }
     ];
     for (const c of categories) {
-      db.prepare(
+      await db.prepare(
         "INSERT INTO product_categories (name, slug, description, image_url, sort_order) VALUES (?, ?, ?, ?, ?)"
       ).run(c.name, c.slug, c.desc, c.img, c.order);
     }
-    const catRows = db.prepare("SELECT id, slug FROM product_categories").all();
+    const catRows = await db.prepare("SELECT id, slug FROM product_categories").all();
     const catBySlug = new Map(catRows.map((c) => [c.slug, c.id]));
     const products = [
       {
@@ -536,7 +707,7 @@ function seedInitialData() {
       }
     ];
     for (const p of products) {
-      const res = db.prepare(
+      const res = await db.prepare(
         `INSERT INTO products (
             category_id, name, slug, short_description, full_description,
             grades_json, variations_json, packaging_options_json, applications_json,
@@ -561,19 +732,19 @@ function seedInitialData() {
         p.order
       );
       const productId = Number(res.lastInsertRowid);
-      p.gallery.forEach((imgUrl, idx) => {
-        db.prepare(
+      for (const [idx, imgUrl] of p.gallery.entries()) {
+        await db.prepare(
           "INSERT INTO product_images (product_id, image_url, alt_text, sort_order) VALUES (?, ?, ?, ?)"
         ).run(productId, imgUrl, `${p.name} view ${idx + 1}`, idx);
-      });
-      p.specs.forEach(([k, v, u], idx) => {
-        db.prepare(
+      }
+      for (const [idx, [k, v, u]] of p.specs.entries()) {
+        await db.prepare(
           "INSERT INTO product_specifications (product_id, spec_key, spec_value, unit, sort_order) VALUES (?, ?, ?, ?, ?)"
         ).run(productId, k, v, u, idx);
-      });
+      }
     }
   }
-  const destCount = db.prepare("SELECT COUNT(*) as c FROM export_destinations").get().c;
+  const destCount = Number((await db.prepare("SELECT COUNT(*) as c FROM export_destinations").get())?.c ?? 0);
   if (destCount === 0) {
     const destinations = [
       { name: "United Arab Emirates", code: "AE", region: "Middle East", methods: "Sea Freight (Jebel Ali), Air Freight", transit: "7\u201312 Days", vol: "1 x 20ft FCL / LCL", notes: "GCC halal & municipality documentation supported.", x: 63, y: 46 },
@@ -586,13 +757,13 @@ function seedInitialData() {
       { name: "Canada", code: "CA", region: "North America", methods: "Sea Freight (Vancouver/Montreal)", transit: "28\u201336 Days", vol: "1 x 20ft FCL", notes: "CFIA-ready bilingual labeling for private label.", x: 21, y: 27 }
     ];
     for (const d of destinations) {
-      db.prepare(
+      await db.prepare(
         `INSERT INTO export_destinations (country_name, country_code, region, shipping_methods, transit_time_days, min_order_volume, notes, map_x, map_y)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
       ).run(d.name, d.code, d.region, d.methods, d.transit, d.vol, d.notes, d.x, d.y);
     }
   }
-  const pkgCount = db.prepare("SELECT COUNT(*) as c FROM packaging_options").get().c;
+  const pkgCount = Number((await db.prepare("SELECT COUNT(*) as c FROM packaging_options").get())?.c ?? 0);
   if (pkgCount === 0) {
     const pkgs = [
       {
@@ -633,13 +804,13 @@ function seedInitialData() {
       }
     ];
     for (const pk of pkgs) {
-      db.prepare(
+      await db.prepare(
         `INSERT INTO packaging_options (name, category_type, sizes_available, material, private_label_supported, moq, description, image_url)
          VALUES (?, ?, ?, ?, 1, ?, ?, ?)`
       ).run(pk.name, pk.type, pk.sizes, pk.material, pk.moq, pk.desc, pk.img);
     }
   }
-  const blogCatCount = db.prepare("SELECT COUNT(*) as c FROM blog_categories").get().c;
+  const blogCatCount = Number((await db.prepare("SELECT COUNT(*) as c FROM blog_categories").get())?.c ?? 0);
   if (blogCatCount === 0) {
     const bCats = [
       { name: "Export & Logistics", slug: "export-logistics", desc: "International shipping, Incoterms, and bulk procurement guides." },
@@ -647,9 +818,9 @@ function seedInitialData() {
       { name: "Culinary & Commercial", slug: "culinary-commercial", desc: "Product grades, private-label packaging, and commercial applications." }
     ];
     for (const bc of bCats) {
-      db.prepare("INSERT INTO blog_categories (name, slug, description) VALUES (?, ?, ?)").run(bc.name, bc.slug, bc.desc);
+      await db.prepare("INSERT INTO blog_categories (name, slug, description) VALUES (?, ?, ?)").run(bc.name, bc.slug, bc.desc);
     }
-    const bcRows = db.prepare("SELECT id, slug FROM blog_categories").all();
+    const bcRows = await db.prepare("SELECT id, slug FROM blog_categories").all();
     const bcMap = new Map(bcRows.map((b) => [b.slug, b.id]));
     const posts = [
       {
@@ -700,7 +871,7 @@ Requesting calibrated sieve samples prior to placing a bulk container order ensu
       }
     ];
     for (const post of posts) {
-      db.prepare(
+      await db.prepare(
         `INSERT INTO blog_posts (category_id, title, slug, excerpt, content, featured_image, author_name, seo_title, seo_description, status, published_at)
          VALUES (?, ?, ?, ?, ?, ?, 'THE RAYA Export Desk', ?, ?, 'published', ?)`
       ).run(
@@ -716,9 +887,9 @@ Requesting calibrated sieve samples prior to placing a bulk container order ensu
       );
     }
   }
-  const testCount = db.prepare("SELECT COUNT(*) as c FROM testimonials").get().c;
+  const testCount = Number((await db.prepare("SELECT COUNT(*) as c FROM testimonials").get())?.c ?? 0);
   if (testCount === 0) {
-    db.prepare(
+    await db.prepare(
       `INSERT INTO testimonials (customer_name, company_name, country, quote_text, rating, is_sample, is_published, sort_order)
        VALUES (?, ?, ?, ?, ?, 1, 1, 1)`
     ).run(
@@ -728,7 +899,7 @@ Requesting calibrated sieve samples prior to placing a bulk container order ensu
       "Sample buyer reference \u2014 replace with verified client feedback in Admin > Content Manager. Consistent grain sizing, clean moisture-lined 25kg export bags, and timely Karachi port dispatch.",
       5
     );
-    db.prepare(
+    await db.prepare(
       `INSERT INTO testimonials (customer_name, company_name, country, quote_text, rating, is_sample, is_published, sort_order)
        VALUES (?, ?, ?, ?, ?, 1, 1, 2)`
     ).run(
@@ -771,11 +942,11 @@ Requesting calibrated sieve samples prior to placing a bulk container order ensu
     ["smtp_from", process.env.SMTP_FROM || initialAdminEmail, "smtp", 0]
   ];
   for (const [k, v, g, sec] of settingsDefaults) {
-    db.prepare(
+    await db.prepare(
       "INSERT OR IGNORE INTO website_settings (setting_key, setting_value, setting_group, is_secret) VALUES (?, ?, ?, ?)"
     ).run(k, v, g, sec);
   }
-  const navCount = db.prepare("SELECT COUNT(*) as c FROM navigation_menus").get().c;
+  const navCount = Number((await db.prepare("SELECT COUNT(*) as c FROM navigation_menus").get())?.c ?? 0);
   if (navCount === 0) {
     const headerItems = [
       { label: "Home", url: "/", order: 1 },
@@ -787,7 +958,7 @@ Requesting calibrated sieve samples prior to placing a bulk container order ensu
       { label: "Contact Us", url: "/contact", order: 7 }
     ];
     for (const item of headerItems) {
-      db.prepare("INSERT INTO navigation_menus (location, label, url, sort_order) VALUES (?, ?, ?, ?)").run(
+      await db.prepare("INSERT INTO navigation_menus (location, label, url, sort_order) VALUES (?, ?, ?, ?)").run(
         "header",
         item.label,
         item.url,
@@ -795,7 +966,7 @@ Requesting calibrated sieve samples prior to placing a bulk container order ensu
       );
     }
   }
-  const secCount = db.prepare("SELECT COUNT(*) as c FROM page_sections WHERE page_slug = 'home'").get().c;
+  const secCount = Number((await db.prepare("SELECT COUNT(*) as c FROM page_sections WHERE page_slug = 'home'").get())?.c ?? 0);
   if (secCount === 0) {
     const homeSections = [
       {
@@ -973,14 +1144,14 @@ Requesting calibrated sieve samples prior to placing a bulk container order ensu
     ];
     for (const draftFlag of [0, 1]) {
       for (const s of homeSections) {
-        db.prepare(
+        await db.prepare(
           `INSERT INTO page_sections (page_slug, section_key, section_type, title, subtitle, content_json, layout_variant, sort_order, is_enabled, is_draft)
            VALUES ('home', ?, ?, ?, ?, ?, 'default', ?, 1, ?)`
         ).run(s.key, s.type, s.title, s.subtitle, JSON.stringify(s.content), s.order, draftFlag);
       }
     }
   }
-  const designCount = db.prepare("SELECT COUNT(*) as c FROM design_settings").get().c;
+  const designCount = Number((await db.prepare("SELECT COUNT(*) as c FROM design_settings").get())?.c ?? 0);
   if (designCount === 0) {
     const defaultTokens = {
       primaryColor: "#6E202A",
@@ -998,16 +1169,16 @@ Requesting calibrated sieve samples prior to placing a bulk container order ensu
       buttonRadius: "8px",
       cardBorderStyle: "hairline"
     };
-    db.prepare("INSERT INTO design_settings (mode, settings_json, is_active) VALUES (?, ?, 1)").run(
+    await db.prepare("INSERT INTO design_settings (mode, settings_json, is_active) VALUES (?, ?, 1)").run(
       "published",
       JSON.stringify(defaultTokens)
     );
-    db.prepare("INSERT INTO design_settings (mode, settings_json, is_active) VALUES (?, ?, 1)").run(
+    await db.prepare("INSERT INTO design_settings (mode, settings_json, is_active) VALUES (?, ?, 1)").run(
       "draft",
       JSON.stringify(defaultTokens)
     );
   }
-  const pageCount = db.prepare("SELECT COUNT(*) as c FROM page_content").get().c;
+  const pageCount = Number((await db.prepare("SELECT COUNT(*) as c FROM page_content").get())?.c ?? 0);
   if (pageCount === 0) {
     const pages = [
       {
@@ -1155,7 +1326,7 @@ Moisture Protection: All hygroscopic salt shipments utilize inner polyethylene (
       }
     ];
     for (const pg of pages) {
-      db.prepare(
+      await db.prepare(
         `INSERT INTO page_content (page_slug, page_title, seo_title, seo_description, content_json)
          VALUES (?, ?, ?, ?, ?)`
       ).run(pg.slug, pg.title, pg.seoTitle, pg.seoDesc, JSON.stringify(pg.content));
@@ -1166,9 +1337,9 @@ Moisture Protection: All hygroscopic salt shipments utilize inner polyethylene (
 // server/routes/public.ts
 import { Router } from "express";
 var publicRouter = Router();
-function getPublicSettingsMap() {
+async function getPublicSettingsMap() {
   const db = getDb();
-  const rows = db.prepare("SELECT setting_key, setting_value, is_secret FROM website_settings").all();
+  const rows = await db.prepare("SELECT setting_key, setting_value, is_secret FROM website_settings").all();
   const map = {};
   for (const r of rows) {
     if (!r.is_secret) {
@@ -1177,31 +1348,31 @@ function getPublicSettingsMap() {
   }
   return map;
 }
-publicRouter.get("/bootstrap", (req, res) => {
+publicRouter.get("/bootstrap", asyncHandler(async (req, res) => {
   const db = getDb();
-  const settings = getPublicSettingsMap();
+  const settings = await getPublicSettingsMap();
   const isPreview = req.query.preview === "1";
-  const navItems = db.prepare("SELECT id, location, label, url, parent_id, sort_order FROM navigation_menus WHERE is_active = 1 ORDER BY sort_order ASC").all();
-  const categories = db.prepare("SELECT * FROM product_categories WHERE is_active = 1 ORDER BY sort_order ASC").all();
-  const products = db.prepare(
+  const navItems = await db.prepare("SELECT id, location, label, url, parent_id, sort_order FROM navigation_menus WHERE is_active = 1 ORDER BY sort_order ASC").all();
+  const categories = await db.prepare("SELECT * FROM product_categories WHERE is_active = 1 ORDER BY sort_order ASC").all();
+  const products = await db.prepare(
     `SELECT p.*, c.name as category_name, c.slug as category_slug
        FROM products p
        LEFT JOIN product_categories c ON c.id = p.category_id
        WHERE p.is_published = 1
        ORDER BY p.sort_order ASC, p.id ASC`
   ).all();
-  const certifications = db.prepare(
+  const certifications = await db.prepare(
     `SELECT id, title, issuing_organization, certificate_number, issue_date, expiry_date, file_url, doc_type
        FROM certifications
        WHERE is_verified = 1 AND is_published = 1
        ORDER BY id DESC`
   ).all();
-  const testimonials = db.prepare(
+  const testimonials = await db.prepare(
     "SELECT id, customer_name, company_name, country, quote_text, rating, is_sample FROM testimonials WHERE is_published = 1 ORDER BY sort_order ASC, id DESC"
   ).all();
-  const destinations = db.prepare("SELECT * FROM export_destinations WHERE is_active = 1 ORDER BY id ASC").all();
-  const packagingOptions = db.prepare("SELECT * FROM packaging_options WHERE is_active = 1 ORDER BY id ASC").all();
-  const blogPosts = db.prepare(
+  const destinations = await db.prepare("SELECT * FROM export_destinations WHERE is_active = 1 ORDER BY id ASC").all();
+  const packagingOptions = await db.prepare("SELECT * FROM packaging_options WHERE is_active = 1 ORDER BY id ASC").all();
+  const blogPosts = await db.prepare(
     `SELECT b.id, b.title, b.slug, b.excerpt, b.featured_image, b.author_name, b.published_at, c.name as category_name, c.slug as category_slug
        FROM blog_posts b
        LEFT JOIN blog_categories c ON c.id = b.category_id
@@ -1209,13 +1380,13 @@ publicRouter.get("/bootstrap", (req, res) => {
        ORDER BY b.published_at DESC, b.id DESC
        LIMIT 6`
   ).all();
-  const sections = db.prepare(
+  const sections = await db.prepare(
     `SELECT id, section_key, section_type, title, subtitle, content_json, layout_variant, sort_order, is_enabled
        FROM page_sections
        WHERE page_slug = 'home' AND is_draft = ?
        ORDER BY sort_order ASC`
   ).all(isPreview ? 1 : 0);
-  const designRow = db.prepare("SELECT settings_json FROM design_settings WHERE mode = ? ORDER BY id DESC LIMIT 1").get(isPreview ? "draft" : "published");
+  const designRow = await db.prepare("SELECT settings_json FROM design_settings WHERE mode = ? ORDER BY id DESC LIMIT 1").get(isPreview ? "draft" : "published");
   res.json({
     installed: isInstallLocked(),
     maintenanceMode: settings.maintenance_mode === "1",
@@ -1231,8 +1402,8 @@ publicRouter.get("/bootstrap", (req, res) => {
     homeSections: sections,
     designTokens: designRow ? JSON.parse(designRow.settings_json) : {}
   });
-});
-publicRouter.get("/products", (req, res) => {
+}));
+publicRouter.get("/products", asyncHandler(async (req, res) => {
   const db = getDb();
   const category = cleanString(req.query.category, 80);
   const search = cleanString(req.query.q, 120).toLowerCase();
@@ -1260,14 +1431,14 @@ publicRouter.get("/products", (req, res) => {
   } else {
     sql += " ORDER BY p.sort_order ASC, p.id ASC";
   }
-  const products = db.prepare(sql).all(...params);
-  const categories = db.prepare("SELECT * FROM product_categories WHERE is_active = 1 ORDER BY sort_order ASC").all();
+  const products = await db.prepare(sql).all(...params);
+  const categories = await db.prepare("SELECT * FROM product_categories WHERE is_active = 1 ORDER BY sort_order ASC").all();
   res.json({ products, categories });
-});
-publicRouter.get("/products/:slug", (req, res) => {
+}));
+publicRouter.get("/products/:slug", asyncHandler(async (req, res) => {
   const db = getDb();
   const slug = cleanString(req.params.slug, 120);
-  const product = db.prepare(
+  const product = await db.prepare(
     `SELECT p.*, c.name as category_name, c.slug as category_slug
        FROM products p
        LEFT JOIN product_categories c ON c.id = p.category_id
@@ -1277,11 +1448,11 @@ publicRouter.get("/products/:slug", (req, res) => {
     res.status(404).json({ error: "Product not found." });
     return;
   }
-  db.prepare("UPDATE products SET view_count = view_count + 1 WHERE id = ?").run(product.id);
-  const images = db.prepare("SELECT id, image_url, alt_text, sort_order FROM product_images WHERE product_id = ? ORDER BY sort_order ASC").all(product.id);
-  const specifications = db.prepare("SELECT id, spec_key, spec_value, unit FROM product_specifications WHERE product_id = ? ORDER BY sort_order ASC").all(product.id);
-  const documents = db.prepare("SELECT id, title, file_url, doc_type, file_size FROM product_documents WHERE product_id = ? ORDER BY id DESC").all(product.id);
-  const related = db.prepare(
+  await db.prepare("UPDATE products SET view_count = view_count + 1 WHERE id = ?").run(product.id);
+  const images = await db.prepare("SELECT id, image_url, alt_text, sort_order FROM product_images WHERE product_id = ? ORDER BY sort_order ASC").all(product.id);
+  const specifications = await db.prepare("SELECT id, spec_key, spec_value, unit FROM product_specifications WHERE product_id = ? ORDER BY sort_order ASC").all(product.id);
+  const documents = await db.prepare("SELECT id, title, file_url, doc_type, file_size FROM product_documents WHERE product_id = ? ORDER BY id DESC").all(product.id);
+  const related = await db.prepare(
     `SELECT p.*, c.name as category_name
        FROM products p
        LEFT JOIN product_categories c ON c.id = p.category_id
@@ -1290,8 +1461,8 @@ publicRouter.get("/products/:slug", (req, res) => {
        LIMIT 3`
   ).all(product.id);
   res.json({ product, images, specifications, documents, related });
-});
-publicRouter.get("/blog", (req, res) => {
+}));
+publicRouter.get("/blog", asyncHandler(async (req, res) => {
   const db = getDb();
   const category = cleanString(req.query.category, 80);
   const search = cleanString(req.query.q, 120).toLowerCase();
@@ -1309,8 +1480,9 @@ publicRouter.get("/blog", (req, res) => {
     const like = `%${search}%`;
     params.push(like, like);
   }
-  const totalRow = db.prepare(`SELECT COUNT(*) as total FROM blog_posts b LEFT JOIN blog_categories c ON c.id = b.category_id ${where}`).get(...params);
-  const posts = db.prepare(
+  const totalRow = await db.prepare(`SELECT COUNT(*) as total FROM blog_posts b LEFT JOIN blog_categories c ON c.id = b.category_id ${where}`).get(...params);
+  const total = Number(totalRow?.total ?? 0);
+  const posts = await db.prepare(
     `SELECT b.*, c.name as category_name, c.slug as category_slug
        FROM blog_posts b
        LEFT JOIN blog_categories c ON c.id = b.category_id
@@ -1318,22 +1490,22 @@ publicRouter.get("/blog", (req, res) => {
        ORDER BY b.published_at DESC, b.id DESC
        LIMIT ? OFFSET ?`
   ).all(...params, limit, offset);
-  const categories = db.prepare("SELECT * FROM blog_categories ORDER BY name ASC").all();
+  const categories = await db.prepare("SELECT * FROM blog_categories ORDER BY name ASC").all();
   res.json({
     posts,
     categories,
     pagination: {
       page,
       limit,
-      total: totalRow.total,
-      totalPages: Math.max(1, Math.ceil(totalRow.total / limit))
+      total,
+      totalPages: Math.max(1, Math.ceil(total / limit))
     }
   });
-});
-publicRouter.get("/blog/:slug", (req, res) => {
+}));
+publicRouter.get("/blog/:slug", asyncHandler(async (req, res) => {
   const db = getDb();
   const slug = cleanString(req.params.slug, 180);
-  const post = db.prepare(
+  const post = await db.prepare(
     `SELECT b.*, c.name as category_name, c.slug as category_slug
        FROM blog_posts b
        LEFT JOIN blog_categories c ON c.id = b.category_id
@@ -1343,32 +1515,32 @@ publicRouter.get("/blog/:slug", (req, res) => {
     res.status(404).json({ error: "Article not found." });
     return;
   }
-  const related = db.prepare(
+  const related = await db.prepare(
     `SELECT id, title, slug, excerpt, featured_image, published_at
        FROM blog_posts
        WHERE status = 'published' AND id != ?
        ORDER BY published_at DESC LIMIT 3`
   ).all(post.id);
   res.json({ post, related });
-});
-publicRouter.get("/pages/:slug", (req, res) => {
+}));
+publicRouter.get("/pages/:slug", asyncHandler(async (req, res) => {
   const db = getDb();
   const slug = cleanString(req.params.slug, 100);
-  const page = db.prepare("SELECT * FROM page_content WHERE page_slug = ?").get(slug);
+  const page = await db.prepare("SELECT * FROM page_content WHERE page_slug = ?").get(slug);
   if (!page) {
     res.status(404).json({ error: "Page not found." });
     return;
   }
   res.json({ page });
-});
-publicRouter.get("/certifications", (_req, res) => {
+}));
+publicRouter.get("/certifications", asyncHandler(async (_req, res) => {
   const db = getDb();
-  const certifications = db.prepare(
+  const certifications = await db.prepare(
     "SELECT id, title, issuing_organization, certificate_number, issue_date, expiry_date, file_url, doc_type FROM certifications WHERE is_verified = 1 AND is_published = 1 ORDER BY id DESC"
   ).all();
   res.json({ certifications });
-});
-publicRouter.post("/quote", rateLimit("quote", 12, 6e4), (req, res) => {
+}));
+publicRouter.post("/quote", rateLimit("quote", 12, 6e4), asyncHandler(async (req, res) => {
   const validation = validateQuoteSubmission(req.body || {});
   if (!validation.ok || !validation.data) {
     res.status(400).json({ error: "Please verify the highlighted fields.", errors: validation.errors });
@@ -1377,8 +1549,8 @@ publicRouter.post("/quote", rateLimit("quote", 12, 6e4), (req, res) => {
   const d = validation.data;
   const db = getDb();
   const refCode = `RAYA-INQ-${Date.now().toString().slice(-6)}-${Math.floor(100 + Math.random() * 900)}`;
-  const matchedProduct = db.prepare("SELECT id FROM products WHERE LOWER(name) = LOWER(?) OR slug = ? LIMIT 1").get(d.productRequired, d.productRequired);
-  const result = db.prepare(
+  const matchedProduct = await db.prepare("SELECT id FROM products WHERE LOWER(name) = LOWER(?) OR slug = ? LIMIT 1").get(d.productRequired, d.productRequired);
+  const result = await db.prepare(
     `INSERT INTO inquiries (
         reference_code, full_name, company_name, business_email, phone_whatsapp,
         country, product_id, product_name, product_grade, quantity_required,
@@ -1402,9 +1574,9 @@ publicRouter.post("/quote", rateLimit("quote", 12, 6e4), (req, res) => {
     d.additionalMessage
   );
   if (matchedProduct) {
-    db.prepare("UPDATE products SET quote_count = quote_count + 1 WHERE id = ?").run(matchedProduct.id);
+    await db.prepare("UPDATE products SET quote_count = quote_count + 1 WHERE id = ?").run(matchedProduct.id);
   }
-  logActivity({
+  await logActivity({
     action: "Public B2B Quote Submitted",
     entityType: "inquiry",
     entityId: Number(result.lastInsertRowid),
@@ -1417,8 +1589,8 @@ publicRouter.post("/quote", rateLimit("quote", 12, 6e4), (req, res) => {
     inquiryId: Number(result.lastInsertRowid),
     message: "Your B2B quotation inquiry has been received and logged with our export desk."
   });
-});
-publicRouter.post("/contact", rateLimit("contact", 15, 6e4), (req, res) => {
+}));
+publicRouter.post("/contact", rateLimit("contact", 15, 6e4), asyncHandler(async (req, res) => {
   const body = req.body || {};
   if (cleanString(body.websiteHoneypot, 100)) {
     res.status(400).json({ error: "Spam verification failed." });
@@ -1441,7 +1613,7 @@ publicRouter.post("/contact", rateLimit("contact", 15, 6e4), (req, res) => {
   }
   const db = getDb();
   const refCode = `RAYA-MSG-${Date.now().toString().slice(-6)}-${Math.floor(100 + Math.random() * 900)}`;
-  db.prepare(
+  await db.prepare(
     `INSERT INTO inquiries (
       reference_code, full_name, company_name, business_email, phone_whatsapp,
       country, product_name, additional_message, inquiry_type, status
@@ -1452,8 +1624,8 @@ publicRouter.post("/contact", rateLimit("contact", 15, 6e4), (req, res) => {
     referenceCode: refCode,
     message: "Thank you for contacting THE RAYA. Our export desk will respond shortly."
   });
-});
-publicRouter.post("/newsletter", rateLimit("newsletter", 20, 6e4), (req, res) => {
+}));
+publicRouter.post("/newsletter", rateLimit("newsletter", 20, 6e4), asyncHandler(async (req, res) => {
   const body = req.body || {};
   const email = cleanString(body.email, 160).toLowerCase();
   const name = cleanString(body.name, 120);
@@ -1464,38 +1636,39 @@ publicRouter.post("/newsletter", rateLimit("newsletter", 20, 6e4), (req, res) =>
     return;
   }
   const db = getDb();
-  const existing = db.prepare("SELECT id, status FROM newsletter_subscribers WHERE email = ?").get(email);
+  const existing = await db.prepare("SELECT id, status FROM newsletter_subscribers WHERE email = ?").get(email);
   if (existing) {
-    db.prepare(
+    await db.prepare(
       "UPDATE newsletter_subscribers SET status = 'subscribed', unsubscribed_at = NULL, name = COALESCE(NULLIF(?, ''), name) WHERE id = ?"
     ).run(name, existing.id);
   } else {
-    db.prepare(
+    await db.prepare(
       "INSERT INTO newsletter_subscribers (email, name, company, status, source_page) VALUES (?, ?, ?, ?, ?)"
     ).run(email, name, company, "subscribed", sourcePage);
   }
   res.status(201).json({ ok: true, message: "Subscribed to THE RAYA trade updates." });
-});
-publicRouter.post("/newsletter/unsubscribe", (req, res) => {
+}));
+publicRouter.post("/newsletter/unsubscribe", asyncHandler(async (req, res) => {
   const email = cleanString(req.body?.email, 160).toLowerCase();
   if (!isValidEmail(email)) {
     res.status(400).json({ error: "Valid email is required." });
     return;
   }
   const db = getDb();
-  db.prepare("UPDATE newsletter_subscribers SET status = 'unsubscribed', unsubscribed_at = datetime('now') WHERE email = ?").run(
+  await db.prepare("UPDATE newsletter_subscribers SET status = 'unsubscribed', unsubscribed_at = datetime('now') WHERE email = ?").run(
     email
   );
   res.json({ ok: true, message: "You have been unsubscribed." });
-});
+}));
 
 // server/routes/install.ts
 import fs2 from "node:fs";
 import { Router as Router2 } from "express";
 var installRouter = Router2();
-installRouter.get("/status", (_req, res) => {
+installRouter.get("/status", asyncHandler(async (_req, res) => {
   const db = getDb();
-  const adminCount = db.prepare("SELECT COUNT(*) as c FROM admin_users").get().c;
+  const countRow = await db.prepare("SELECT COUNT(*) as c FROM admin_users").get();
+  const adminCount = Number(countRow?.c ?? 0);
   const locked = isInstallLocked();
   const envEmail = cleanString(process.env.ADMIN_INITIAL_EMAIL || process.env.ADMIN_EMAIL || "", 160).toLowerCase();
   res.json({
@@ -1503,10 +1676,11 @@ installRouter.get("/status", (_req, res) => {
     hasAdmin: adminCount > 0,
     suggestedAdminEmail: !locked ? isValidEmail(envEmail) ? envEmail : "info@rayapinksalt.store" : void 0,
     runtime: "nodejs",
+    dbDialect: db.dialect,
     nodeVersion: process.version
   });
-});
-installRouter.get("/check", (_req, res) => {
+}));
+installRouter.get("/check", asyncHandler(async (_req, res) => {
   if (isInstallLocked()) {
     res.status(403).json({ error: "Installation is locked. Sign in as Super Admin to manage system setup." });
     return;
@@ -1522,35 +1696,37 @@ installRouter.get("/check", (_req, res) => {
     }
   };
   const nodeMajor = Number(process.version.replace(/^v/, "").split(".")[0]);
-  let sqliteAvailable = false;
+  let dbAvailable = false;
+  let dbDialect = "sqlite";
   try {
     const db = getDb();
-    db.prepare("SELECT 1").get();
-    sqliteAvailable = true;
+    dbDialect = db.dialect;
+    await db.prepare("SELECT 1").get();
+    dbAvailable = true;
   } catch {
-    sqliteAvailable = false;
+    dbAvailable = false;
   }
   const checks = [
     {
       key: "runtime_version",
-      label: "Runtime Version (Node.js 22+ / cPanel PHP 8.2+)",
+      label: "Runtime Version (Node.js 20+ / Hostinger Node.js)",
       passed: nodeMajor >= 20,
-      detail: `Active runtime: Node.js ${process.version} (cPanel PHP 8.2+ package also bundled in /php-cpanel)`,
-      fix: "Upgrade Node.js to v22+ or deploy /php-cpanel to PHP 8.2+ shared hosting."
+      detail: `Active runtime: Node.js ${process.version}`,
+      fix: "Select Node.js 20+ or 22+ in Hostinger hPanel Node.js settings."
     },
     {
       key: "database_engine",
-      label: "Relational Database Engine (SQLite / MySQL PDO)",
-      passed: sqliteAvailable,
-      detail: sqliteAvailable ? `Connected to ${DB_PATH2}` : "Database connection unavailable",
-      fix: "Ensure Node 22 node:sqlite is enabled or configure MySQL 8 in cPanel installer."
+      label: dbDialect === "mysql" ? "Hostinger MySQL Database Pool" : "Relational Database Engine (SQLite / Hostinger MySQL)",
+      passed: dbAvailable,
+      detail: dbAvailable ? dbDialect === "mysql" ? `Connected to Hostinger MySQL (${process.env.DB_NAME || process.env.MYSQL_DATABASE || "configured pool"})` : `Connected to local SQLite (${DB_PATH2})` : "Database connection unavailable",
+      fix: "Set DB_HOST, DB_PORT, DB_NAME, DB_USER, and DB_PASSWORD in Hostinger Environment Variables."
     },
     {
       key: "migrations_dir",
       label: "SQL Migration Scripts Readable",
       passed: fs2.existsSync(MIGRATIONS_DIR2),
       detail: MIGRATIONS_DIR2,
-      fix: "Ensure server/migrations/001_initial.sql is present."
+      fix: "Ensure server/migrations/001_mysql.sql and 001_initial.sql are present."
     },
     {
       key: "uploads_writable",
@@ -1571,15 +1747,15 @@ installRouter.get("/check", (_req, res) => {
       label: "SSL / Reverse Proxy Header Support",
       passed: true,
       detail: process.env.APP_URL ? `Configured APP_URL: ${process.env.APP_URL}` : "Ready for HTTPS reverse proxy",
-      fix: "Enable Force HTTPS / Let\u2019s Encrypt SSL in cPanel before production launch."
+      fix: "Enable Force HTTPS / Let\u2019s Encrypt SSL in Hostinger before production launch."
     }
   ];
   res.json({
     allPassed: checks.every((c) => c.passed),
     checks
   });
-});
-installRouter.post("/test-db", (req, res) => {
+}));
+installRouter.post("/test-db", asyncHandler(async (req, res) => {
   if (isInstallLocked()) {
     res.status(403).json({ error: "Installation is locked." });
     return;
@@ -1588,27 +1764,34 @@ installRouter.post("/test-db", (req, res) => {
   if (mode === "sqlite") {
     try {
       const db = getDb();
-      const row = db.prepare("SELECT sqlite_version() as v").get();
-      res.json({ ok: true, message: `SQLite ${row.v} connection verified and ready for migrations.` });
+      const row = await db.prepare("SELECT sqlite_version() as v").get();
+      const engineLabel = db.dialect === "mysql" ? "Hostinger MySQL" : "SQLite";
+      res.json({ ok: true, message: `${engineLabel} ${row?.v || ""} connection verified and ready for migrations.` });
     } catch (err) {
       res.status(500).json({ ok: false, error: err instanceof Error ? err.message : "Database connection failed." });
     }
     return;
   }
-  const host = cleanString(req.body?.host, 120);
-  const database = cleanString(req.body?.database, 120);
-  const username = cleanString(req.body?.username, 120);
-  const port = Number(req.body?.port) || 3306;
-  if (!host || !database || !username || port < 1 || port > 65535) {
+  const host = cleanString(req.body?.host, 120) || (process.env.DB_HOST || process.env.MYSQL_HOST || "").trim();
+  const database = cleanString(req.body?.database, 120) || (process.env.DB_NAME || process.env.MYSQL_DATABASE || "").trim();
+  const username = cleanString(req.body?.username, 120) || (process.env.DB_USER || process.env.MYSQL_USER || "").trim();
+  const password = req.body?.password !== void 0 && req.body?.password !== "" ? String(req.body.password) : process.env.DB_PASSWORD || process.env.MYSQL_PASSWORD || "";
+  const port = Number(req.body?.port || process.env.DB_PORT || 3306);
+  if (!host || !database || !username || !Number.isFinite(port) || port < 1 || port > 65535) {
     res.status(400).json({ ok: false, error: "Provide valid MySQL host, database name, username, and port." });
+    return;
+  }
+  const result = await testMysqlConnection({ host, port, database, user: username, password });
+  if (!result.ok) {
+    res.status(400).json({ ok: false, error: result.error || "Could not connect to MySQL server." });
     return;
   }
   res.json({
     ok: true,
-    message: "MySQL configuration parameters validated. Live container runs SQLite; upload /php-cpanel/ to cPanel Apache/PHP 8.2 to connect directly to MySQL 8."
+    message: `Connected to MySQL ${result.version} (${database}@${host}) cleanly. Add DB_HOST, DB_PORT, DB_NAME, DB_USER, DB_PASSWORD in Hostinger Environment Variables for production persistence.`
   });
-});
-installRouter.post("/run", (req, res) => {
+}));
+installRouter.post("/run", asyncHandler(async (req, res) => {
   if (isInstallLocked()) {
     res.status(403).json({ error: "Installation is already completed and locked." });
     return;
@@ -1635,8 +1818,8 @@ installRouter.post("/run", (req, res) => {
     return;
   }
   ensureAppDirectories();
-  const applied = runMigrations();
-  seedInitialData();
+  const applied = await runMigrations();
+  await seedInitialData();
   const db = getDb();
   const settingsUpdates = [
     ["site_name", siteName],
@@ -1646,28 +1829,28 @@ installRouter.post("/run", (req, res) => {
     ["default_language", defaultLanguage]
   ];
   for (const [k, v] of settingsUpdates) {
-    db.prepare(
+    await db.prepare(
       `INSERT INTO website_settings (setting_key, setting_value, setting_group, updated_at)
        VALUES (?, ?, 'general', datetime('now'))
        ON CONFLICT(setting_key) DO UPDATE SET setting_value = excluded.setting_value, updated_at = datetime('now')`
     ).run(k, v);
   }
-  const superRole = db.prepare("SELECT id FROM roles WHERE slug = 'super_admin'").get();
+  const superRole = await db.prepare("SELECT id FROM roles WHERE slug = 'super_admin'").get();
   if (!superRole) {
     res.status(500).json({ error: "Super Admin role missing after seed." });
     return;
   }
   const pwHash = hashPassword(password);
-  const existingAdmin = db.prepare("SELECT id FROM admin_users WHERE email = ?").get(superEmail);
+  const existingAdmin = await db.prepare("SELECT id FROM admin_users WHERE email = ?").get(superEmail);
   if (existingAdmin) {
-    db.prepare("UPDATE admin_users SET full_name = ?, password_hash = ?, role_id = ?, is_active = 1 WHERE id = ?").run(
+    await db.prepare("UPDATE admin_users SET full_name = ?, password_hash = ?, role_id = ?, is_active = 1 WHERE id = ?").run(
       fullName,
       pwHash,
       superRole.id,
       existingAdmin.id
     );
   } else {
-    db.prepare("INSERT INTO admin_users (full_name, email, password_hash, role_id, is_active) VALUES (?, ?, ?, ?, 1)").run(
+    await db.prepare("INSERT INTO admin_users (full_name, email, password_hash, role_id, is_active) VALUES (?, ?, ?, ?, 1)").run(
       fullName,
       superEmail,
       pwHash,
@@ -1678,13 +1861,14 @@ installRouter.post("/run", (req, res) => {
     siteName,
     siteUrl,
     superAdminEmail: superEmail,
+    dbDialect: db.dialect,
     migrationsApplied: applied
   });
-  logActivity({
+  await logActivity({
     userEmail: superEmail,
     action: "System Installation Completed",
     entityType: "system",
-    details: `Site "${siteName}" installed and locked.`,
+    details: `Site "${siteName}" installed and locked (${db.dialect}).`,
     ipAddress: req.ip || ""
   });
   res.status(201).json({
@@ -1699,10 +1883,10 @@ installRouter.post("/run", (req, res) => {
       "Installation lock written (.install.lock)"
     ]
   });
-});
-installRouter.post("/unlock", requireAuth, requirePermission("security.manage"), (req, res) => {
+}));
+installRouter.post("/unlock", requireAuth, requirePermission("security.manage"), asyncHandler(async (req, res) => {
   removeInstallLock();
-  logActivity({
+  await logActivity({
     userId: req.authUser?.id,
     userEmail: req.authUser?.email,
     action: "Installation Lock Removed",
@@ -1711,7 +1895,7 @@ installRouter.post("/unlock", requireAuth, requirePermission("security.manage"),
     ipAddress: req.ip || ""
   });
   res.json({ ok: true, locked: false });
-});
+}));
 
 // server/routes/admin.ts
 import fs3 from "node:fs";
@@ -1800,12 +1984,13 @@ var upload = multer({
     cb(null, true);
   }
 });
-authRouter.get("/status", (req, res) => {
+authRouter.get("/status", asyncHandler(async (req, res) => {
   const db = getDb();
-  const count = db.prepare("SELECT COUNT(*) as c FROM admin_users").get().c;
+  const countRow = await db.prepare("SELECT COUNT(*) as c FROM admin_users").get();
+  const count = Number(countRow?.c ?? 0);
   const authHeader = req.headers.authorization || "";
   const token = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
-  const user = token ? getAuthUserFromToken(token) : null;
+  const user = token ? await getAuthUserFromToken(token) : null;
   const envEmail = cleanString(process.env.ADMIN_INITIAL_EMAIL || process.env.ADMIN_EMAIL || "", 160).toLowerCase();
   res.json({
     needsSetup: count === 0,
@@ -1813,10 +1998,11 @@ authRouter.get("/status", (req, res) => {
     suggestedAdminEmail: count === 0 ? isValidEmail(envEmail) ? envEmail : "info@rayapinksalt.store" : void 0,
     user
   });
-});
-authRouter.post("/setup-first-admin", rateLimit("auth", 10, 6e4), (req, res) => {
+}));
+authRouter.post("/setup-first-admin", rateLimit("auth", 10, 6e4), asyncHandler(async (req, res) => {
   const db = getDb();
-  const count = db.prepare("SELECT COUNT(*) as c FROM admin_users").get().c;
+  const countRow = await db.prepare("SELECT COUNT(*) as c FROM admin_users").get();
+  const count = Number(countRow?.c ?? 0);
   if (count > 0) {
     res.status(409).json({ error: "An administrator account already exists. Please sign in." });
     return;
@@ -1833,19 +2019,19 @@ authRouter.post("/setup-first-admin", rateLimit("auth", 10, 6e4), (req, res) => 
     res.status(400).json({ error: pwErr });
     return;
   }
-  const superRole = db.prepare("SELECT id FROM roles WHERE slug = 'super_admin'").get();
+  const superRole = await db.prepare("SELECT id FROM roles WHERE slug = 'super_admin'").get();
   if (!superRole) {
     res.status(500).json({ error: "Roles table not initialized." });
     return;
   }
-  const result = db.prepare("INSERT INTO admin_users (full_name, email, password_hash, role_id, is_active) VALUES (?, ?, ?, ?, 1)").run(fullName, email, hashPassword(password), superRole.id);
+  const result = await db.prepare("INSERT INTO admin_users (full_name, email, password_hash, role_id, is_active) VALUES (?, ?, ?, ?, 1)").run(fullName, email, hashPassword(password), superRole.id);
   const userId = Number(result.lastInsertRowid);
   if (!isInstallLocked()) {
     writeInstallLock({ claimedViaAdmin: true, superAdminEmail: email });
   }
-  const session = createSession(userId, req.ip || "", req.headers["user-agent"] || "");
-  const user = getAuthUserFromToken(session.token);
-  logActivity({
+  const session = await createSession(userId, req.ip || "", req.headers["user-agent"] || "");
+  const user = await getAuthUserFromToken(session.token);
+  await logActivity({
     userId,
     userEmail: email,
     action: "Initial Super Admin Claimed",
@@ -1854,8 +2040,8 @@ authRouter.post("/setup-first-admin", rateLimit("auth", 10, 6e4), (req, res) => 
     ipAddress: req.ip || ""
   });
   res.status(201).json({ token: session.token, expiresAt: session.expiresAt, user });
-});
-authRouter.post("/login", rateLimit("login", 15, 6e4), (req, res) => {
+}));
+authRouter.post("/login", rateLimit("login", 15, 6e4), asyncHandler(async (req, res) => {
   const email = cleanString(req.body?.email, 160).toLowerCase();
   const password = String(req.body?.password || "");
   if (!isValidEmail(email) || !password) {
@@ -1863,9 +2049,9 @@ authRouter.post("/login", rateLimit("login", 15, 6e4), (req, res) => {
     return;
   }
   const db = getDb();
-  const row = db.prepare("SELECT id, email, password_hash, is_active FROM admin_users WHERE email = ?").get(email);
+  const row = await db.prepare("SELECT id, email, password_hash, is_active FROM admin_users WHERE email = ?").get(email);
   if (!row || !row.is_active || !verifyPassword(password, row.password_hash)) {
-    logActivity({
+    await logActivity({
       userEmail: email,
       action: "Failed Login Attempt",
       entityType: "auth",
@@ -1876,10 +2062,10 @@ authRouter.post("/login", rateLimit("login", 15, 6e4), (req, res) => {
     res.status(401).json({ error: "Invalid email or password." });
     return;
   }
-  db.prepare("UPDATE admin_users SET last_login_at = datetime('now') WHERE id = ?").run(row.id);
-  const session = createSession(row.id, req.ip || "", req.headers["user-agent"] || "");
-  const user = getAuthUserFromToken(session.token);
-  logActivity({
+  await db.prepare("UPDATE admin_users SET last_login_at = datetime('now') WHERE id = ?").run(row.id);
+  const session = await createSession(row.id, req.ip || "", req.headers["user-agent"] || "");
+  const user = await getAuthUserFromToken(session.token);
+  await logActivity({
     userId: row.id,
     userEmail: row.email,
     action: "Admin Login",
@@ -1887,11 +2073,11 @@ authRouter.post("/login", rateLimit("login", 15, 6e4), (req, res) => {
     ipAddress: req.ip || ""
   });
   res.json({ token: session.token, expiresAt: session.expiresAt, user });
-});
-authRouter.post("/logout", requireAuth, (req, res) => {
+}));
+authRouter.post("/logout", requireAuth, asyncHandler(async (req, res) => {
   const token = (req.headers.authorization || "").slice(7).trim();
-  if (token) deleteSessionByToken(token);
-  logActivity({
+  if (token) await deleteSessionByToken(token);
+  await logActivity({
     userId: req.authUser?.id,
     userEmail: req.authUser?.email,
     action: "Admin Logout",
@@ -1899,8 +2085,8 @@ authRouter.post("/logout", requireAuth, (req, res) => {
     ipAddress: req.ip || ""
   });
   res.json({ ok: true });
-});
-authRouter.post("/change-password", requireAuth, (req, res) => {
+}));
+authRouter.post("/change-password", requireAuth, asyncHandler(async (req, res) => {
   const currentPassword = String(req.body?.currentPassword || "");
   const newPassword = String(req.body?.newPassword || "");
   const pwErr = validatePasswordStrength(newPassword);
@@ -1909,16 +2095,16 @@ authRouter.post("/change-password", requireAuth, (req, res) => {
     return;
   }
   const db = getDb();
-  const row = db.prepare("SELECT password_hash FROM admin_users WHERE id = ?").get(req.authUser.id);
+  const row = await db.prepare("SELECT password_hash FROM admin_users WHERE id = ?").get(req.authUser.id);
   if (!row || !verifyPassword(currentPassword, row.password_hash)) {
     res.status(400).json({ error: "Current password is incorrect." });
     return;
   }
-  db.prepare("UPDATE admin_users SET password_hash = ?, updated_at = datetime('now') WHERE id = ?").run(
+  await db.prepare("UPDATE admin_users SET password_hash = ?, updated_at = datetime('now') WHERE id = ?").run(
     hashPassword(newPassword),
     req.authUser.id
   );
-  logActivity({
+  await logActivity({
     userId: req.authUser.id,
     userEmail: req.authUser.email,
     action: "Password Updated",
@@ -1927,28 +2113,29 @@ authRouter.post("/change-password", requireAuth, (req, res) => {
     ipAddress: req.ip || ""
   });
   res.json({ ok: true });
-});
+}));
 adminRouter.use(requireAuth);
-adminRouter.get("/dashboard", requirePermission("dashboard.view"), (_req, res) => {
+adminRouter.get("/dashboard", requirePermission("dashboard.view"), asyncHandler(async (_req, res) => {
   const db = getDb();
   const stats = {
-    totalProducts: db.prepare("SELECT COUNT(*) as c FROM products").get().c,
-    totalInquiries: db.prepare("SELECT COUNT(*) as c FROM inquiries WHERE is_archived = 0").get().c,
-    newInquiries: db.prepare("SELECT COUNT(*) as c FROM inquiries WHERE status = 'New' AND is_archived = 0").get().c,
-    pendingQuotes: db.prepare("SELECT COUNT(*) as c FROM quotations WHERE status IN ('Draft','Sent','Revised')").get().c,
-    publishedArticles: db.prepare("SELECT COUNT(*) as c FROM blog_posts WHERE status = 'published'").get().c,
-    newsletterSubscribers: db.prepare("SELECT COUNT(*) as c FROM newsletter_subscribers WHERE status = 'subscribed'").get().c
+    totalProducts: Number((await db.prepare("SELECT COUNT(*) as c FROM products").get())?.c ?? 0),
+    totalInquiries: Number((await db.prepare("SELECT COUNT(*) as c FROM inquiries WHERE is_archived = 0").get())?.c ?? 0),
+    newInquiries: Number((await db.prepare("SELECT COUNT(*) as c FROM inquiries WHERE status = 'New' AND is_archived = 0").get())?.c ?? 0),
+    pendingQuotes: Number((await db.prepare("SELECT COUNT(*) as c FROM quotations WHERE status IN ('Draft','Sent','Revised')").get())?.c ?? 0),
+    publishedArticles: Number((await db.prepare("SELECT COUNT(*) as c FROM blog_posts WHERE status = 'published'").get())?.c ?? 0),
+    newsletterSubscribers: Number((await db.prepare("SELECT COUNT(*) as c FROM newsletter_subscribers WHERE status = 'subscribed'").get())?.c ?? 0)
   };
-  const recentInquiries = db.prepare("SELECT * FROM inquiries WHERE is_archived = 0 ORDER BY created_at DESC, id DESC LIMIT 6").all();
-  const recentActivity = db.prepare("SELECT * FROM activity_logs ORDER BY created_at DESC, id DESC LIMIT 10").all();
-  const productPerformance = db.prepare("SELECT id, name, slug, view_count, quote_count, is_published FROM products ORDER BY quote_count DESC, view_count DESC LIMIT 6").all();
+  const recentInquiries = await db.prepare("SELECT * FROM inquiries WHERE is_archived = 0 ORDER BY created_at DESC, id DESC LIMIT 6").all();
+  const recentActivity = await db.prepare("SELECT * FROM activity_logs ORDER BY created_at DESC, id DESC LIMIT 10").all();
+  const productPerformance = await db.prepare("SELECT id, name, slug, view_count, quote_count, is_published FROM products ORDER BY quote_count DESC, view_count DESC LIMIT 6").all();
   res.json({ stats, recentInquiries, recentActivity, productPerformance });
-});
-adminRouter.get("/categories", requirePermission("products.manage"), (_req, res) => {
+}));
+adminRouter.get("/categories", requirePermission("products.manage"), asyncHandler(async (_req, res) => {
   const db = getDb();
-  res.json({ categories: db.prepare("SELECT * FROM product_categories ORDER BY sort_order ASC, id ASC").all() });
-});
-adminRouter.post("/categories", requirePermission("products.manage"), (req, res) => {
+  const categories = await db.prepare("SELECT * FROM product_categories ORDER BY sort_order ASC, id ASC").all();
+  res.json({ categories });
+}));
+adminRouter.post("/categories", requirePermission("products.manage"), asyncHandler(async (req, res) => {
   const name = cleanString(req.body?.name, 120);
   const slug = slugifyText(cleanString(req.body?.slug, 120) || name);
   const description = cleanString(req.body?.description, 500);
@@ -1958,40 +2145,40 @@ adminRouter.post("/categories", requirePermission("products.manage"), (req, res)
     return;
   }
   const db = getDb();
-  const r = db.prepare("INSERT INTO product_categories (name, slug, description, image_url, sort_order) VALUES (?, ?, ?, ?, ?)").run(name, slug, description, imageUrl, Number(req.body?.sort_order) || 0);
-  logActivity({ userId: req.authUser.id, userEmail: req.authUser.email, action: "Category Created", entityType: "category", entityId: Number(r.lastInsertRowid) });
+  const r = await db.prepare("INSERT INTO product_categories (name, slug, description, image_url, sort_order) VALUES (?, ?, ?, ?, ?)").run(name, slug, description, imageUrl, Number(req.body?.sort_order) || 0);
+  await logActivity({ userId: req.authUser.id, userEmail: req.authUser.email, action: "Category Created", entityType: "category", entityId: Number(r.lastInsertRowid) });
   res.status(201).json({ id: Number(r.lastInsertRowid) });
-});
-adminRouter.delete("/categories/:id", requirePermission("products.manage"), (req, res) => {
+}));
+adminRouter.delete("/categories/:id", requirePermission("products.manage"), asyncHandler(async (req, res) => {
   const db = getDb();
-  db.prepare("DELETE FROM product_categories WHERE id = ?").run(Number(req.params.id));
-  logActivity({ userId: req.authUser.id, userEmail: req.authUser.email, action: "Category Deleted", entityType: "category", entityId: req.params.id });
+  await db.prepare("DELETE FROM product_categories WHERE id = ?").run(Number(req.params.id));
+  await logActivity({ userId: req.authUser.id, userEmail: req.authUser.email, action: "Category Deleted", entityType: "category", entityId: req.params.id });
   res.json({ ok: true });
-});
-adminRouter.get("/products", requirePermission("products.manage"), (_req, res) => {
+}));
+adminRouter.get("/products", requirePermission("products.manage"), asyncHandler(async (_req, res) => {
   const db = getDb();
-  const products = db.prepare(
+  const products = await db.prepare(
     `SELECT p.*, c.name as category_name
        FROM products p LEFT JOIN product_categories c ON c.id = p.category_id
        ORDER BY p.sort_order ASC, p.id DESC`
   ).all();
-  const categories = db.prepare("SELECT * FROM product_categories ORDER BY sort_order ASC").all();
+  const categories = await db.prepare("SELECT * FROM product_categories ORDER BY sort_order ASC").all();
   res.json({ products, categories });
-});
-adminRouter.get("/products/:id", requirePermission("products.manage"), (req, res) => {
+}));
+adminRouter.get("/products/:id", requirePermission("products.manage"), asyncHandler(async (req, res) => {
   const db = getDb();
   const id = Number(req.params.id);
-  const product = db.prepare("SELECT * FROM products WHERE id = ?").get(id);
+  const product = await db.prepare("SELECT * FROM products WHERE id = ?").get(id);
   if (!product) {
     res.status(404).json({ error: "Product not found." });
     return;
   }
-  const images = db.prepare("SELECT * FROM product_images WHERE product_id = ? ORDER BY sort_order ASC").all(id);
-  const specifications = db.prepare("SELECT * FROM product_specifications WHERE product_id = ? ORDER BY sort_order ASC").all(id);
-  const documents = db.prepare("SELECT * FROM product_documents WHERE product_id = ? ORDER BY id DESC").all(id);
+  const images = await db.prepare("SELECT * FROM product_images WHERE product_id = ? ORDER BY sort_order ASC").all(id);
+  const specifications = await db.prepare("SELECT * FROM product_specifications WHERE product_id = ? ORDER BY sort_order ASC").all(id);
+  const documents = await db.prepare("SELECT * FROM product_documents WHERE product_id = ? ORDER BY id DESC").all(id);
   res.json({ product, images, specifications, documents });
-});
-adminRouter.post("/products", requirePermission("products.manage"), (req, res) => {
+}));
+adminRouter.post("/products", requirePermission("products.manage"), asyncHandler(async (req, res) => {
   const b = req.body || {};
   const name = cleanString(b.name, 160);
   const slug = slugifyText(cleanString(b.slug, 160) || name);
@@ -2005,7 +2192,7 @@ adminRouter.post("/products", requirePermission("products.manage"), (req, res) =
     return;
   }
   const db = getDb();
-  const result = db.prepare(
+  const result = await db.prepare(
     `INSERT INTO products (
         category_id, name, slug, short_description, full_description,
         grades_json, variations_json, packaging_options_json, applications_json,
@@ -2032,9 +2219,9 @@ adminRouter.post("/products", requirePermission("products.manage"), (req, res) =
   );
   const productId = Number(result.lastInsertRowid);
   if (Array.isArray(b.specifications)) {
-    b.specifications.forEach((s, idx) => {
+    for (const [idx, s] of b.specifications.entries()) {
       if (s.spec_key && s.spec_value) {
-        db.prepare("INSERT INTO product_specifications (product_id, spec_key, spec_value, unit, sort_order) VALUES (?, ?, ?, ?, ?)").run(
+        await db.prepare("INSERT INTO product_specifications (product_id, spec_key, spec_value, unit, sort_order) VALUES (?, ?, ?, ?, ?)").run(
           productId,
           cleanString(s.spec_key, 120),
           cleanString(s.spec_value, 180),
@@ -2042,24 +2229,24 @@ adminRouter.post("/products", requirePermission("products.manage"), (req, res) =
           idx
         );
       }
-    });
+    }
   }
   if (Array.isArray(b.gallery)) {
-    b.gallery.forEach((url, idx) => {
+    for (const [idx, url] of b.gallery.entries()) {
       if (isSafeHttpOrRelativeUrl(url) && url) {
-        db.prepare("INSERT INTO product_images (product_id, image_url, alt_text, sort_order) VALUES (?, ?, ?, ?)").run(
+        await db.prepare("INSERT INTO product_images (product_id, image_url, alt_text, sort_order) VALUES (?, ?, ?, ?)").run(
           productId,
           url,
           `${name} image ${idx + 1}`,
           idx
         );
       }
-    });
+    }
   }
-  logActivity({ userId: req.authUser.id, userEmail: req.authUser.email, action: "Product Created", entityType: "product", entityId: productId, details: name });
+  await logActivity({ userId: req.authUser.id, userEmail: req.authUser.email, action: "Product Created", entityType: "product", entityId: productId, details: name });
   res.status(201).json({ id: productId, slug });
-});
-adminRouter.put("/products/:id", requirePermission("products.manage"), (req, res) => {
+}));
+adminRouter.put("/products/:id", requirePermission("products.manage"), asyncHandler(async (req, res) => {
   const id = Number(req.params.id);
   const b = req.body || {};
   const name = cleanString(b.name, 160);
@@ -2069,7 +2256,7 @@ adminRouter.put("/products/:id", requirePermission("products.manage"), (req, res
     return;
   }
   const db = getDb();
-  db.prepare(
+  await db.prepare(
     `UPDATE products SET
       category_id = ?, name = ?, slug = ?, short_description = ?, full_description = ?,
       grades_json = ?, variations_json = ?, packaging_options_json = ?, applications_json = ?,
@@ -2097,10 +2284,10 @@ adminRouter.put("/products/:id", requirePermission("products.manage"), (req, res
     id
   );
   if (Array.isArray(b.specifications)) {
-    db.prepare("DELETE FROM product_specifications WHERE product_id = ?").run(id);
-    b.specifications.forEach((s, idx) => {
+    await db.prepare("DELETE FROM product_specifications WHERE product_id = ?").run(id);
+    for (const [idx, s] of b.specifications.entries()) {
       if (s.spec_key && s.spec_value) {
-        db.prepare("INSERT INTO product_specifications (product_id, spec_key, spec_value, unit, sort_order) VALUES (?, ?, ?, ?, ?)").run(
+        await db.prepare("INSERT INTO product_specifications (product_id, spec_key, spec_value, unit, sort_order) VALUES (?, ?, ?, ?, ?)").run(
           id,
           cleanString(s.spec_key, 120),
           cleanString(s.spec_value, 180),
@@ -2108,32 +2295,32 @@ adminRouter.put("/products/:id", requirePermission("products.manage"), (req, res
           idx
         );
       }
-    });
+    }
   }
   if (Array.isArray(b.documents)) {
-    db.prepare("DELETE FROM product_documents WHERE product_id = ?").run(id);
-    b.documents.forEach((doc) => {
+    await db.prepare("DELETE FROM product_documents WHERE product_id = ?").run(id);
+    for (const doc of b.documents) {
       if (doc.title && doc.file_url && isSafeHttpOrRelativeUrl(doc.file_url)) {
-        db.prepare("INSERT INTO product_documents (product_id, title, file_url, doc_type) VALUES (?, ?, ?, ?)").run(
+        await db.prepare("INSERT INTO product_documents (product_id, title, file_url, doc_type) VALUES (?, ?, ?, ?)").run(
           id,
           cleanString(doc.title, 160),
           cleanString(doc.file_url, 300),
           cleanString(doc.doc_type, 80) || "Specification Sheet"
         );
       }
-    });
+    }
   }
-  logActivity({ userId: req.authUser.id, userEmail: req.authUser.email, action: "Product Updated", entityType: "product", entityId: id, details: name });
+  await logActivity({ userId: req.authUser.id, userEmail: req.authUser.email, action: "Product Updated", entityType: "product", entityId: id, details: name });
   res.json({ ok: true });
-});
-adminRouter.delete("/products/:id", requirePermission("products.manage"), (req, res) => {
+}));
+adminRouter.delete("/products/:id", requirePermission("products.manage"), asyncHandler(async (req, res) => {
   const id = Number(req.params.id);
   const db = getDb();
-  db.prepare("DELETE FROM products WHERE id = ?").run(id);
-  logActivity({ userId: req.authUser.id, userEmail: req.authUser.email, action: "Product Deleted", entityType: "product", entityId: id });
+  await db.prepare("DELETE FROM products WHERE id = ?").run(id);
+  await logActivity({ userId: req.authUser.id, userEmail: req.authUser.email, action: "Product Deleted", entityType: "product", entityId: id });
   res.json({ ok: true });
-});
-adminRouter.get("/inquiries", requirePermission("inquiries.manage"), (req, res) => {
+}));
+adminRouter.get("/inquiries", requirePermission("inquiries.manage"), asyncHandler(async (req, res) => {
   const db = getDb();
   const status = cleanString(req.query.status, 40);
   const country = cleanString(req.query.country, 80);
@@ -2154,13 +2341,13 @@ adminRouter.get("/inquiries", requirePermission("inquiries.manage"), (req, res) 
     params.push(like, like, like, like);
   }
   sql += " ORDER BY i.created_at DESC, i.id DESC";
-  const inquiries = db.prepare(sql).all(...params);
-  const team = db.prepare("SELECT id, full_name, email FROM admin_users WHERE is_active = 1").all();
+  const inquiries = await db.prepare(sql).all(...params);
+  const team = await db.prepare("SELECT id, full_name, email FROM admin_users WHERE is_active = 1").all();
   res.json({ inquiries, team });
-});
-adminRouter.get("/inquiries/export/csv", requirePermission("inquiries.manage"), (_req, res) => {
+}));
+adminRouter.get("/inquiries/export/csv", requirePermission("inquiries.manage"), asyncHandler(async (_req, res) => {
   const db = getDb();
-  const rows = db.prepare("SELECT * FROM inquiries WHERE is_archived = 0 ORDER BY created_at DESC").all();
+  const rows = await db.prepare("SELECT * FROM inquiries WHERE is_archived = 0 ORDER BY created_at DESC").all();
   const csv = buildCsv(
     ["Reference", "Date", "Full Name", "Company", "Email", "Phone/WhatsApp", "Country", "Product", "Grade", "Quantity", "Packaging", "Private Label", "Destination", "Status"],
     rows.map((r) => [
@@ -2183,19 +2370,19 @@ adminRouter.get("/inquiries/export/csv", requirePermission("inquiries.manage"), 
   res.setHeader("Content-Type", "text/csv; charset=utf-8");
   res.setHeader("Content-Disposition", 'attachment; filename="theraya-inquiries.csv"');
   res.send(csv);
-});
-adminRouter.get("/inquiries/:id", requirePermission("inquiries.manage"), (req, res) => {
+}));
+adminRouter.get("/inquiries/:id", requirePermission("inquiries.manage"), asyncHandler(async (req, res) => {
   const db = getDb();
   const id = Number(req.params.id);
-  const inquiry = db.prepare("SELECT * FROM inquiries WHERE id = ?").get(id);
+  const inquiry = await db.prepare("SELECT * FROM inquiries WHERE id = ?").get(id);
   if (!inquiry) {
     res.status(404).json({ error: "Inquiry not found." });
     return;
   }
-  const notes = db.prepare("SELECT * FROM inquiry_notes WHERE inquiry_id = ? ORDER BY created_at DESC").all(id);
+  const notes = await db.prepare("SELECT * FROM inquiry_notes WHERE inquiry_id = ? ORDER BY created_at DESC").all(id);
   res.json({ inquiry, notes });
-});
-adminRouter.patch("/inquiries/:id", requirePermission("inquiries.manage"), (req, res) => {
+}));
+adminRouter.patch("/inquiries/:id", requirePermission("inquiries.manage"), asyncHandler(async (req, res) => {
   const id = Number(req.params.id);
   const allowedStatuses = ["New", "Contacted", "Qualified", "Quotation Sent", "Negotiation", "Won", "Lost"];
   const status = cleanString(req.body?.status, 40);
@@ -2206,15 +2393,15 @@ adminRouter.patch("/inquiries/:id", requirePermission("inquiries.manage"), (req,
     return;
   }
   if (status) {
-    db.prepare("UPDATE inquiries SET status = ?, assigned_to = ?, updated_at = datetime('now') WHERE id = ?").run(
+    await db.prepare("UPDATE inquiries SET status = ?, assigned_to = ?, updated_at = datetime('now') WHERE id = ?").run(
       status,
       assignedTo,
       id
     );
   } else {
-    db.prepare("UPDATE inquiries SET assigned_to = ?, updated_at = datetime('now') WHERE id = ?").run(assignedTo, id);
+    await db.prepare("UPDATE inquiries SET assigned_to = ?, updated_at = datetime('now') WHERE id = ?").run(assignedTo, id);
   }
-  logActivity({
+  await logActivity({
     userId: req.authUser.id,
     userEmail: req.authUser.email,
     action: "Inquiry Updated",
@@ -2223,8 +2410,8 @@ adminRouter.patch("/inquiries/:id", requirePermission("inquiries.manage"), (req,
     details: status ? `Status changed to ${status}` : "Assignee updated"
   });
   res.json({ ok: true });
-});
-adminRouter.post("/inquiries/:id/notes", requirePermission("inquiries.manage"), (req, res) => {
+}));
+adminRouter.post("/inquiries/:id/notes", requirePermission("inquiries.manage"), asyncHandler(async (req, res) => {
   const id = Number(req.params.id);
   const note = cleanString(req.body?.note, 2e3);
   if (!note) {
@@ -2232,31 +2419,32 @@ adminRouter.post("/inquiries/:id/notes", requirePermission("inquiries.manage"), 
     return;
   }
   const db = getDb();
-  db.prepare("INSERT INTO inquiry_notes (inquiry_id, author_id, author_name, note) VALUES (?, ?, ?, ?)").run(
+  await db.prepare("INSERT INTO inquiry_notes (inquiry_id, author_id, author_name, note) VALUES (?, ?, ?, ?)").run(
     id,
     req.authUser.id,
     req.authUser.fullName,
     note
   );
   res.status(201).json({ ok: true });
-});
-adminRouter.delete("/inquiries/:id", requirePermission("inquiries.manage"), (req, res) => {
+}));
+adminRouter.delete("/inquiries/:id", requirePermission("inquiries.manage"), asyncHandler(async (req, res) => {
   const id = Number(req.params.id);
   const db = getDb();
-  db.prepare("UPDATE inquiries SET is_archived = 1, updated_at = datetime('now') WHERE id = ?").run(id);
-  logActivity({ userId: req.authUser.id, userEmail: req.authUser.email, action: "Inquiry Archived", entityType: "inquiry", entityId: id });
+  await db.prepare("UPDATE inquiries SET is_archived = 1, updated_at = datetime('now') WHERE id = ?").run(id);
+  await logActivity({ userId: req.authUser.id, userEmail: req.authUser.email, action: "Inquiry Archived", entityType: "inquiry", entityId: id });
   res.json({ ok: true });
-});
-adminRouter.get("/quotations", requirePermission("quotations.manage"), (_req, res) => {
+}));
+adminRouter.get("/quotations", requirePermission("quotations.manage"), asyncHandler(async (_req, res) => {
   const db = getDb();
-  const quotations = db.prepare("SELECT * FROM quotations ORDER BY created_at DESC, id DESC").all();
-  const withItems = quotations.map((q) => ({
-    ...q,
-    items: db.prepare("SELECT * FROM quotation_items WHERE quotation_id = ?").all(q.id)
-  }));
+  const quotations = await db.prepare("SELECT * FROM quotations ORDER BY created_at DESC, id DESC").all();
+  const withItems = [];
+  for (const q of quotations) {
+    const items = await db.prepare("SELECT * FROM quotation_items WHERE quotation_id = ?").all(q.id);
+    withItems.push({ ...q, items });
+  }
   res.json({ quotations: withItems });
-});
-adminRouter.post("/quotations", requirePermission("quotations.manage"), (req, res) => {
+}));
+adminRouter.post("/quotations", requirePermission("quotations.manage"), asyncHandler(async (req, res) => {
   const b = req.body || {};
   const buyerName = cleanString(b.buyer_name, 140);
   const buyerEmail = cleanString(b.buyer_email, 160);
@@ -2281,7 +2469,7 @@ adminRouter.post("/quotations", requirePermission("quotations.manage"), (req, re
   );
   const quoteNumber = `RAYA-QT-${Date.now().toString().slice(-6)}-${Math.floor(10 + Math.random() * 89)}`;
   const db = getDb();
-  const r = db.prepare(
+  const r = await db.prepare(
     `INSERT INTO quotations (
         quote_number, inquiry_id, buyer_name, buyer_company, buyer_email, buyer_country,
         currency, incoterms, packaging_charges, shipping_charges, discount_amount,
@@ -2309,7 +2497,7 @@ adminRouter.post("/quotations", requirePermission("quotations.manage"), (req, re
   );
   const quotationId = Number(r.lastInsertRowid);
   for (const item of parsedItems) {
-    db.prepare(
+    await db.prepare(
       `INSERT INTO quotation_items (quotation_id, product_id, product_name, grade, quantity, unit, unit_price, line_total)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
     ).run(
@@ -2323,7 +2511,7 @@ adminRouter.post("/quotations", requirePermission("quotations.manage"), (req, re
       computeLineTotal(item.quantity, item.unitPrice)
     );
   }
-  logActivity({
+  await logActivity({
     userId: req.authUser.id,
     userEmail: req.authUser.email,
     action: "Quotation Created",
@@ -2332,22 +2520,22 @@ adminRouter.post("/quotations", requirePermission("quotations.manage"), (req, re
     details: quoteNumber
   });
   res.status(201).json({ id: quotationId, quoteNumber, totals });
-});
-adminRouter.post("/quotations/:id/send", requirePermission("quotations.manage"), (req, res) => {
+}));
+adminRouter.post("/quotations/:id/send", requirePermission("quotations.manage"), asyncHandler(async (req, res) => {
   const id = Number(req.params.id);
   const db = getDb();
-  const quote = db.prepare("SELECT * FROM quotations WHERE id = ?").get(id);
+  const quote = await db.prepare("SELECT * FROM quotations WHERE id = ?").get(id);
   if (!quote) {
     res.status(404).json({ error: "Quotation not found." });
     return;
   }
-  db.prepare("UPDATE quotations SET status = 'Sent', sent_at = datetime('now'), updated_at = datetime('now') WHERE id = ?").run(id);
+  await db.prepare("UPDATE quotations SET status = 'Sent', sent_at = datetime('now'), updated_at = datetime('now') WHERE id = ?").run(id);
   if (quote.inquiry_id) {
-    db.prepare("UPDATE inquiries SET status = 'Quotation Sent', updated_at = datetime('now') WHERE id = ?").run(quote.inquiry_id);
+    await db.prepare("UPDATE inquiries SET status = 'Quotation Sent', updated_at = datetime('now') WHERE id = ?").run(quote.inquiry_id);
   }
-  const smtpHostRow = db.prepare("SELECT setting_value FROM website_settings WHERE setting_key = 'smtp_host'").get();
+  const smtpHostRow = await db.prepare("SELECT setting_value FROM website_settings WHERE setting_key = 'smtp_host'").get();
   const smtpConfigured = Boolean(smtpHostRow?.setting_value || process.env.SMTP_HOST);
-  logActivity({
+  await logActivity({
     userId: req.authUser.id,
     userEmail: req.authUser.email,
     action: "Quotation Marked Sent",
@@ -2360,20 +2548,19 @@ adminRouter.post("/quotations/:id/send", requirePermission("quotations.manage"),
     smtpConfigured,
     message: smtpConfigured ? "Quotation dispatched and logged as Sent (awaiting buyer acceptance)." : "Quotation status updated to Sent. Configure SMTP in Settings to dispatch automated emails directly, or download the PDF to email via your mail client."
   });
-});
-adminRouter.delete("/quotations/:id", requirePermission("quotations.manage"), (req, res) => {
+}));
+adminRouter.delete("/quotations/:id", requirePermission("quotations.manage"), asyncHandler(async (req, res) => {
   const db = getDb();
-  db.prepare("DELETE FROM quotations WHERE id = ?").run(Number(req.params.id));
+  await db.prepare("DELETE FROM quotations WHERE id = ?").run(Number(req.params.id));
   res.json({ ok: true });
-});
-adminRouter.get("/export-management", requirePermission("export.manage"), (_req, res) => {
+}));
+adminRouter.get("/export-management", requirePermission("export.manage"), asyncHandler(async (_req, res) => {
   const db = getDb();
-  res.json({
-    destinations: db.prepare("SELECT * FROM export_destinations ORDER BY id ASC").all(),
-    packaging: db.prepare("SELECT * FROM packaging_options ORDER BY id ASC").all()
-  });
-});
-adminRouter.post("/export-destinations", requirePermission("export.manage"), (req, res) => {
+  const destinations = await db.prepare("SELECT * FROM export_destinations ORDER BY id ASC").all();
+  const packaging = await db.prepare("SELECT * FROM packaging_options ORDER BY id ASC").all();
+  res.json({ destinations, packaging });
+}));
+adminRouter.post("/export-destinations", requirePermission("export.manage"), asyncHandler(async (req, res) => {
   const b = req.body || {};
   const countryName = cleanString(b.country_name, 100);
   if (!countryName) {
@@ -2381,7 +2568,7 @@ adminRouter.post("/export-destinations", requirePermission("export.manage"), (re
     return;
   }
   const db = getDb();
-  const r = db.prepare(
+  const r = await db.prepare(
     `INSERT INTO export_destinations (country_name, country_code, region, shipping_methods, transit_time_days, min_order_volume, notes, map_x, map_y)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
   ).run(
@@ -2395,21 +2582,21 @@ adminRouter.post("/export-destinations", requirePermission("export.manage"), (re
     Number(b.map_x) || 50,
     Number(b.map_y) || 50
   );
-  logActivity({ userId: req.authUser.id, userEmail: req.authUser.email, action: "Export Destination Added", entityType: "export_destination", entityId: Number(r.lastInsertRowid) });
+  await logActivity({ userId: req.authUser.id, userEmail: req.authUser.email, action: "Export Destination Added", entityType: "export_destination", entityId: Number(r.lastInsertRowid) });
   res.status(201).json({ id: Number(r.lastInsertRowid) });
-});
-adminRouter.delete("/export-destinations/:id", requirePermission("export.manage"), (req, res) => {
-  getDb().prepare("DELETE FROM export_destinations WHERE id = ?").run(Number(req.params.id));
+}));
+adminRouter.delete("/export-destinations/:id", requirePermission("export.manage"), asyncHandler(async (req, res) => {
+  await getDb().prepare("DELETE FROM export_destinations WHERE id = ?").run(Number(req.params.id));
   res.json({ ok: true });
-});
-adminRouter.post("/packaging-options", requirePermission("export.manage"), (req, res) => {
+}));
+adminRouter.post("/packaging-options", requirePermission("export.manage"), asyncHandler(async (req, res) => {
   const b = req.body || {};
   const name = cleanString(b.name, 140);
   if (!name) {
     res.status(400).json({ error: "Packaging option name is required." });
     return;
   }
-  const r = getDb().prepare(
+  const r = await getDb().prepare(
     `INSERT INTO packaging_options (name, category_type, sizes_available, material, private_label_supported, moq, description, image_url)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
   ).run(
@@ -2423,18 +2610,18 @@ adminRouter.post("/packaging-options", requirePermission("export.manage"), (req,
     cleanString(b.image_url, 300)
   );
   res.status(201).json({ id: Number(r.lastInsertRowid) });
-});
-adminRouter.delete("/packaging-options/:id", requirePermission("export.manage"), (req, res) => {
-  getDb().prepare("DELETE FROM packaging_options WHERE id = ?").run(Number(req.params.id));
+}));
+adminRouter.delete("/packaging-options/:id", requirePermission("export.manage"), asyncHandler(async (req, res) => {
+  await getDb().prepare("DELETE FROM packaging_options WHERE id = ?").run(Number(req.params.id));
   res.json({ ok: true });
-});
-adminRouter.get("/media", requirePermission("media.manage"), (req, res) => {
+}));
+adminRouter.get("/media", requirePermission("media.manage"), asyncHandler(async (req, res) => {
   const folder = cleanString(req.query.folder, 40);
   const db = getDb();
-  const files = folder && folder !== "all" ? db.prepare("SELECT * FROM media_files WHERE folder = ? ORDER BY created_at DESC").all(folder) : db.prepare("SELECT * FROM media_files ORDER BY created_at DESC").all();
+  const files = folder && folder !== "all" ? await db.prepare("SELECT * FROM media_files WHERE folder = ? ORDER BY created_at DESC").all(folder) : await db.prepare("SELECT * FROM media_files ORDER BY created_at DESC").all();
   res.json({ files });
-});
-adminRouter.post("/media/upload", requirePermission("media.manage"), upload.single("file"), (req, res) => {
+}));
+adminRouter.post("/media/upload", requirePermission("media.manage"), upload.single("file"), asyncHandler(async (req, res) => {
   if (!req.file) {
     res.status(400).json({ error: "No valid file uploaded." });
     return;
@@ -2443,7 +2630,7 @@ adminRouter.post("/media/upload", requirePermission("media.manage"), upload.sing
   const safeFolder = ["products", "certificates", "blog", "general"].includes(folderRaw) ? folderRaw : "general";
   const url = `/uploads/${safeFolder}/${req.file.filename}`;
   const db = getDb();
-  const r = db.prepare(
+  const r = await db.prepare(
     "INSERT INTO media_files (filename, original_name, folder, mime_type, size_bytes, url, alt_text, uploaded_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
   ).run(
     req.file.filename,
@@ -2455,31 +2642,31 @@ adminRouter.post("/media/upload", requirePermission("media.manage"), upload.sing
     cleanString(req.body?.alt_text, 200) || req.file.originalname,
     req.authUser.id
   );
-  logActivity({ userId: req.authUser.id, userEmail: req.authUser.email, action: "Media Uploaded", entityType: "media", entityId: Number(r.lastInsertRowid), details: url });
+  await logActivity({ userId: req.authUser.id, userEmail: req.authUser.email, action: "Media Uploaded", entityType: "media", entityId: Number(r.lastInsertRowid), details: url });
   res.status(201).json({ id: Number(r.lastInsertRowid), url, filename: req.file.filename, original_name: req.file.originalname, mime_type: req.file.mimetype });
-});
-adminRouter.delete("/media/:id", requirePermission("media.manage"), (req, res) => {
+}));
+adminRouter.delete("/media/:id", requirePermission("media.manage"), asyncHandler(async (req, res) => {
   const db = getDb();
   const id = Number(req.params.id);
-  const file = db.prepare("SELECT * FROM media_files WHERE id = ?").get(id);
+  const file = await db.prepare("SELECT * FROM media_files WHERE id = ?").get(id);
   if (file) {
     const { UPLOADS_DIR: UPLOADS_DIR2 } = getPaths();
     const resolved = path2.resolve(UPLOADS_DIR2, file.folder, file.filename);
     if (resolved.startsWith(UPLOADS_DIR2 + path2.sep) && fs3.existsSync(resolved)) {
       fs3.unlinkSync(resolved);
     }
-    db.prepare("DELETE FROM media_files WHERE id = ?").run(id);
+    await db.prepare("DELETE FROM media_files WHERE id = ?").run(id);
   }
-  logActivity({ userId: req.authUser.id, userEmail: req.authUser.email, action: "Media Deleted", entityType: "media", entityId: id });
+  await logActivity({ userId: req.authUser.id, userEmail: req.authUser.email, action: "Media Deleted", entityType: "media", entityId: id });
   res.json({ ok: true });
-});
-adminRouter.get("/blog", requirePermission("blog.manage"), (_req, res) => {
+}));
+adminRouter.get("/blog", requirePermission("blog.manage"), asyncHandler(async (_req, res) => {
   const db = getDb();
-  const posts = db.prepare("SELECT b.*, c.name as category_name FROM blog_posts b LEFT JOIN blog_categories c ON c.id = b.category_id ORDER BY b.created_at DESC, b.id DESC").all();
-  const categories = db.prepare("SELECT * FROM blog_categories ORDER BY name ASC").all();
+  const posts = await db.prepare("SELECT b.*, c.name as category_name FROM blog_posts b LEFT JOIN blog_categories c ON c.id = b.category_id ORDER BY b.created_at DESC, b.id DESC").all();
+  const categories = await db.prepare("SELECT * FROM blog_categories ORDER BY name ASC").all();
   res.json({ posts, categories });
-});
-adminRouter.post("/blog", requirePermission("blog.manage"), (req, res) => {
+}));
+adminRouter.post("/blog", requirePermission("blog.manage"), asyncHandler(async (req, res) => {
   const b = req.body || {};
   const title = cleanString(b.title, 200);
   const slug = slugifyText(cleanString(b.slug, 200) || title);
@@ -2489,7 +2676,7 @@ adminRouter.post("/blog", requirePermission("blog.manage"), (req, res) => {
   }
   const status = ["draft", "published", "scheduled"].includes(b.status) ? b.status : "published";
   const db = getDb();
-  const r = db.prepare(
+  const r = await db.prepare(
     `INSERT INTO blog_posts (category_id, title, slug, excerpt, content, featured_image, author_name, seo_title, seo_description, status, published_at, scheduled_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   ).run(
@@ -2506,16 +2693,16 @@ adminRouter.post("/blog", requirePermission("blog.manage"), (req, res) => {
     status === "published" ? cleanString(b.published_at, 40) || (/* @__PURE__ */ new Date()).toISOString().slice(0, 10) : null,
     cleanString(b.scheduled_at, 40) || null
   );
-  logActivity({ userId: req.authUser.id, userEmail: req.authUser.email, action: "Article Created", entityType: "blog_post", entityId: Number(r.lastInsertRowid), details: title });
+  await logActivity({ userId: req.authUser.id, userEmail: req.authUser.email, action: "Article Created", entityType: "blog_post", entityId: Number(r.lastInsertRowid), details: title });
   res.status(201).json({ id: Number(r.lastInsertRowid), slug });
-});
-adminRouter.put("/blog/:id", requirePermission("blog.manage"), (req, res) => {
+}));
+adminRouter.put("/blog/:id", requirePermission("blog.manage"), asyncHandler(async (req, res) => {
   const id = Number(req.params.id);
   const b = req.body || {};
   const title = cleanString(b.title, 200);
   const slug = slugifyText(cleanString(b.slug, 200) || title);
   const status = ["draft", "published", "scheduled"].includes(b.status) ? b.status : "published";
-  getDb().prepare(
+  await getDb().prepare(
     `UPDATE blog_posts SET category_id = ?, title = ?, slug = ?, excerpt = ?, content = ?, featured_image = ?,
        author_name = ?, seo_title = ?, seo_description = ?, status = ?, published_at = ?, scheduled_at = ?, updated_at = datetime('now')
        WHERE id = ?`
@@ -2534,17 +2721,18 @@ adminRouter.put("/blog/:id", requirePermission("blog.manage"), (req, res) => {
     cleanString(b.scheduled_at, 40) || null,
     id
   );
-  logActivity({ userId: req.authUser.id, userEmail: req.authUser.email, action: "Article Updated", entityType: "blog_post", entityId: id });
+  await logActivity({ userId: req.authUser.id, userEmail: req.authUser.email, action: "Article Updated", entityType: "blog_post", entityId: id });
   res.json({ ok: true });
-});
-adminRouter.delete("/blog/:id", requirePermission("blog.manage"), (req, res) => {
-  getDb().prepare("DELETE FROM blog_posts WHERE id = ?").run(Number(req.params.id));
+}));
+adminRouter.delete("/blog/:id", requirePermission("blog.manage"), asyncHandler(async (req, res) => {
+  await getDb().prepare("DELETE FROM blog_posts WHERE id = ?").run(Number(req.params.id));
   res.json({ ok: true });
-});
-adminRouter.get("/certifications", requirePermission("certifications.manage"), (_req, res) => {
-  res.json({ certifications: getDb().prepare("SELECT * FROM certifications ORDER BY id DESC").all() });
-});
-adminRouter.post("/certifications", requirePermission("certifications.manage"), (req, res) => {
+}));
+adminRouter.get("/certifications", requirePermission("certifications.manage"), asyncHandler(async (_req, res) => {
+  const certifications = await getDb().prepare("SELECT * FROM certifications ORDER BY id DESC").all();
+  res.json({ certifications });
+}));
+adminRouter.post("/certifications", requirePermission("certifications.manage"), asyncHandler(async (req, res) => {
   const b = req.body || {};
   const title = cleanString(b.title, 160);
   const fileUrl = cleanString(b.file_url, 300);
@@ -2552,7 +2740,7 @@ adminRouter.post("/certifications", requirePermission("certifications.manage"), 
     res.status(400).json({ error: "Certificate title and valid uploaded document URL are required." });
     return;
   }
-  const r = getDb().prepare(
+  const r = await getDb().prepare(
     `INSERT INTO certifications (title, issuing_organization, certificate_number, issue_date, expiry_date, file_url, doc_type, is_verified, is_published)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
   ).run(
@@ -2566,23 +2754,24 @@ adminRouter.post("/certifications", requirePermission("certifications.manage"), 
     b.is_verified ? 1 : 0,
     b.is_published === false ? 0 : 1
   );
-  logActivity({ userId: req.authUser.id, userEmail: req.authUser.email, action: "Certification Added", entityType: "certification", entityId: Number(r.lastInsertRowid), details: title });
+  await logActivity({ userId: req.authUser.id, userEmail: req.authUser.email, action: "Certification Added", entityType: "certification", entityId: Number(r.lastInsertRowid), details: title });
   res.status(201).json({ id: Number(r.lastInsertRowid) });
-});
-adminRouter.patch("/certifications/:id", requirePermission("certifications.manage"), (req, res) => {
+}));
+adminRouter.patch("/certifications/:id", requirePermission("certifications.manage"), asyncHandler(async (req, res) => {
   const id = Number(req.params.id);
   const b = req.body || {};
-  getDb().prepare("UPDATE certifications SET is_verified = ?, is_published = ?, updated_at = datetime('now') WHERE id = ?").run(b.is_verified ? 1 : 0, b.is_published ? 1 : 0, id);
+  await getDb().prepare("UPDATE certifications SET is_verified = ?, is_published = ?, updated_at = datetime('now') WHERE id = ?").run(b.is_verified ? 1 : 0, b.is_published ? 1 : 0, id);
   res.json({ ok: true });
-});
-adminRouter.delete("/certifications/:id", requirePermission("certifications.manage"), (req, res) => {
-  getDb().prepare("DELETE FROM certifications WHERE id = ?").run(Number(req.params.id));
+}));
+adminRouter.delete("/certifications/:id", requirePermission("certifications.manage"), asyncHandler(async (req, res) => {
+  await getDb().prepare("DELETE FROM certifications WHERE id = ?").run(Number(req.params.id));
   res.json({ ok: true });
-});
-adminRouter.get("/testimonials", requirePermission("cms.manage"), (_req, res) => {
-  res.json({ testimonials: getDb().prepare("SELECT * FROM testimonials ORDER BY sort_order ASC, id DESC").all() });
-});
-adminRouter.post("/testimonials", requirePermission("cms.manage"), (req, res) => {
+}));
+adminRouter.get("/testimonials", requirePermission("cms.manage"), asyncHandler(async (_req, res) => {
+  const testimonials = await getDb().prepare("SELECT * FROM testimonials ORDER BY sort_order ASC, id DESC").all();
+  res.json({ testimonials });
+}));
+adminRouter.post("/testimonials", requirePermission("cms.manage"), asyncHandler(async (req, res) => {
   const b = req.body || {};
   const name = cleanString(b.customer_name, 120);
   const quote = cleanString(b.quote_text, 1e3);
@@ -2590,7 +2779,7 @@ adminRouter.post("/testimonials", requirePermission("cms.manage"), (req, res) =>
     res.status(400).json({ error: "Customer name and quote are required." });
     return;
   }
-  const r = getDb().prepare(
+  const r = await getDb().prepare(
     "INSERT INTO testimonials (customer_name, company_name, country, quote_text, rating, is_sample, is_published) VALUES (?, ?, ?, ?, ?, ?, ?)"
   ).run(
     name,
@@ -2602,24 +2791,24 @@ adminRouter.post("/testimonials", requirePermission("cms.manage"), (req, res) =>
     b.is_published === false ? 0 : 1
   );
   res.status(201).json({ id: Number(r.lastInsertRowid) });
-});
-adminRouter.delete("/testimonials/:id", requirePermission("cms.manage"), (req, res) => {
-  getDb().prepare("DELETE FROM testimonials WHERE id = ?").run(Number(req.params.id));
+}));
+adminRouter.delete("/testimonials/:id", requirePermission("cms.manage"), asyncHandler(async (req, res) => {
+  await getDb().prepare("DELETE FROM testimonials WHERE id = ?").run(Number(req.params.id));
   res.json({ ok: true });
-});
-adminRouter.get("/newsletter", requirePermission("newsletter.manage"), (req, res) => {
+}));
+adminRouter.get("/newsletter", requirePermission("newsletter.manage"), asyncHandler(async (req, res) => {
   const q = cleanString(req.query.q, 120).toLowerCase();
   const db = getDb();
-  const rows = q ? db.prepare("SELECT * FROM newsletter_subscribers WHERE LOWER(email) LIKE ? OR LOWER(company) LIKE ? ORDER BY subscribed_at DESC").all(`%${q}%`, `%${q}%`) : db.prepare("SELECT * FROM newsletter_subscribers ORDER BY subscribed_at DESC").all();
+  const rows = q ? await db.prepare("SELECT * FROM newsletter_subscribers WHERE LOWER(email) LIKE ? OR LOWER(company) LIKE ? ORDER BY subscribed_at DESC").all(`%${q}%`, `%${q}%`) : await db.prepare("SELECT * FROM newsletter_subscribers ORDER BY subscribed_at DESC").all();
   res.json({ subscribers: rows });
-});
-adminRouter.patch("/newsletter/:id", requirePermission("newsletter.manage"), (req, res) => {
+}));
+adminRouter.patch("/newsletter/:id", requirePermission("newsletter.manage"), asyncHandler(async (req, res) => {
   const status = req.body?.status === "unsubscribed" ? "unsubscribed" : "subscribed";
-  getDb().prepare("UPDATE newsletter_subscribers SET status = ?, unsubscribed_at = CASE WHEN ? = 'unsubscribed' THEN datetime('now') ELSE NULL END WHERE id = ?").run(status, status, Number(req.params.id));
+  await getDb().prepare("UPDATE newsletter_subscribers SET status = ?, unsubscribed_at = CASE WHEN ? = 'unsubscribed' THEN datetime('now') ELSE NULL END WHERE id = ?").run(status, status, Number(req.params.id));
   res.json({ ok: true });
-});
-adminRouter.get("/newsletter/export/csv", requirePermission("newsletter.manage"), (_req, res) => {
-  const rows = getDb().prepare("SELECT * FROM newsletter_subscribers ORDER BY subscribed_at DESC").all();
+}));
+adminRouter.get("/newsletter/export/csv", requirePermission("newsletter.manage"), asyncHandler(async (_req, res) => {
+  const rows = await getDb().prepare("SELECT * FROM newsletter_subscribers ORDER BY subscribed_at DESC").all();
   const csv = buildCsv(
     ["Email", "Name", "Company", "Status", "Source Page", "Subscribed At"],
     rows.map((r) => [r.email, r.name, r.company, r.status, r.source_page, r.subscribed_at])
@@ -2627,16 +2816,16 @@ adminRouter.get("/newsletter/export/csv", requirePermission("newsletter.manage")
   res.setHeader("Content-Type", "text/csv; charset=utf-8");
   res.setHeader("Content-Disposition", 'attachment; filename="theraya-subscribers.csv"');
   res.send(csv);
-});
-adminRouter.get("/cms/overview", requirePermission("cms.manage"), (_req, res) => {
+}));
+adminRouter.get("/cms/overview", requirePermission("cms.manage"), asyncHandler(async (_req, res) => {
   const db = getDb();
-  const draftSections = db.prepare("SELECT * FROM page_sections WHERE page_slug = 'home' AND is_draft = 1 ORDER BY sort_order ASC").all();
-  const publishedSections = db.prepare("SELECT * FROM page_sections WHERE page_slug = 'home' AND is_draft = 0 ORDER BY sort_order ASC").all();
-  const pages = db.prepare("SELECT * FROM page_content ORDER BY page_slug ASC").all();
-  const navigation = db.prepare("SELECT * FROM navigation_menus ORDER BY sort_order ASC").all();
-  const draftDesign = db.prepare("SELECT settings_json FROM design_settings WHERE mode = 'draft' ORDER BY id DESC LIMIT 1").get();
-  const publishedDesign = db.prepare("SELECT settings_json FROM design_settings WHERE mode = 'published' ORDER BY id DESC LIMIT 1").get();
-  const revisions = db.prepare("SELECT id, entity_type, summary, created_at FROM revision_history ORDER BY created_at DESC LIMIT 15").all();
+  const draftSections = await db.prepare("SELECT * FROM page_sections WHERE page_slug = 'home' AND is_draft = 1 ORDER BY sort_order ASC").all();
+  const publishedSections = await db.prepare("SELECT * FROM page_sections WHERE page_slug = 'home' AND is_draft = 0 ORDER BY sort_order ASC").all();
+  const pages = await db.prepare("SELECT * FROM page_content ORDER BY page_slug ASC").all();
+  const navigation = await db.prepare("SELECT * FROM navigation_menus ORDER BY sort_order ASC").all();
+  const draftDesign = await db.prepare("SELECT settings_json FROM design_settings WHERE mode = 'draft' ORDER BY id DESC LIMIT 1").get();
+  const publishedDesign = await db.prepare("SELECT settings_json FROM design_settings WHERE mode = 'published' ORDER BY id DESC LIMIT 1").get();
+  const revisions = await db.prepare("SELECT id, entity_type, summary, created_at FROM revision_history ORDER BY created_at DESC LIMIT 15").all();
   res.json({
     draftSections,
     publishedSections,
@@ -2646,14 +2835,14 @@ adminRouter.get("/cms/overview", requirePermission("cms.manage"), (_req, res) =>
     publishedDesign: publishedDesign ? JSON.parse(publishedDesign.settings_json) : {},
     revisions
   });
-});
-adminRouter.put("/cms/sections", requirePermission("cms.manage"), (req, res) => {
+}));
+adminRouter.put("/cms/sections", requirePermission("cms.manage"), asyncHandler(async (req, res) => {
   const sections = Array.isArray(req.body?.sections) ? req.body.sections : [];
   const publish = Boolean(req.body?.publish);
   const db = getDb();
-  db.prepare("DELETE FROM page_sections WHERE page_slug = 'home' AND is_draft = 1").run();
-  sections.forEach((s, idx) => {
-    db.prepare(
+  await db.prepare("DELETE FROM page_sections WHERE page_slug = 'home' AND is_draft = 1").run();
+  for (const [idx, s] of sections.entries()) {
+    await db.prepare(
       `INSERT INTO page_sections (page_slug, section_key, section_type, title, subtitle, content_json, layout_variant, sort_order, is_enabled, is_draft)
        VALUES ('home', ?, ?, ?, ?, ?, ?, ?, ?, 1)`
     ).run(
@@ -2666,19 +2855,19 @@ adminRouter.put("/cms/sections", requirePermission("cms.manage"), (req, res) => 
       idx + 1,
       s.is_enabled === false || s.is_enabled === 0 ? 0 : 1
     );
-  });
+  }
   if (publish) {
-    const prev = db.prepare("SELECT * FROM page_sections WHERE page_slug = 'home' AND is_draft = 0 ORDER BY sort_order ASC").all();
-    db.prepare("INSERT INTO revision_history (entity_type, entity_id, snapshot_json, summary, created_by) VALUES (?, ?, ?, ?, ?)").run(
+    const prev = await db.prepare("SELECT * FROM page_sections WHERE page_slug = 'home' AND is_draft = 0 ORDER BY sort_order ASC").all();
+    await db.prepare("INSERT INTO revision_history (entity_type, entity_id, snapshot_json, summary, created_by) VALUES (?, ?, ?, ?, ?)").run(
       "home_sections",
       "home",
       JSON.stringify(prev),
       "Published homepage layout & content",
       req.authUser.id
     );
-    db.prepare("DELETE FROM page_sections WHERE page_slug = 'home' AND is_draft = 0").run();
-    sections.forEach((s, idx) => {
-      db.prepare(
+    await db.prepare("DELETE FROM page_sections WHERE page_slug = 'home' AND is_draft = 0").run();
+    for (const [idx, s] of sections.entries()) {
+      await db.prepare(
         `INSERT INTO page_sections (page_slug, section_key, section_type, title, subtitle, content_json, layout_variant, sort_order, is_enabled, is_draft)
          VALUES ('home', ?, ?, ?, ?, ?, ?, ?, ?, 0)`
       ).run(
@@ -2691,29 +2880,29 @@ adminRouter.put("/cms/sections", requirePermission("cms.manage"), (req, res) => 
         idx + 1,
         s.is_enabled === false || s.is_enabled === 0 ? 0 : 1
       );
-    });
+    }
   }
-  logActivity({
+  await logActivity({
     userId: req.authUser.id,
     userEmail: req.authUser.email,
     action: publish ? "Homepage Sections Published" : "Homepage Sections Draft Saved",
     entityType: "page_sections"
   });
   res.json({ ok: true });
-});
-adminRouter.put("/cms/design", requirePermission("design.manage"), (req, res) => {
+}));
+adminRouter.put("/cms/design", requirePermission("design.manage"), asyncHandler(async (req, res) => {
   const tokens = req.body?.tokens || {};
   const publish = Boolean(req.body?.publish);
   const db = getDb();
   const json = JSON.stringify(tokens);
-  db.prepare("UPDATE design_settings SET settings_json = ?, updated_by = ?, updated_at = datetime('now') WHERE mode = 'draft'").run(
+  await db.prepare("UPDATE design_settings SET settings_json = ?, updated_by = ?, updated_at = datetime('now') WHERE mode = 'draft'").run(
     json,
     req.authUser.id
   );
   if (publish) {
-    const prev = db.prepare("SELECT settings_json FROM design_settings WHERE mode = 'published' ORDER BY id DESC LIMIT 1").get();
+    const prev = await db.prepare("SELECT settings_json FROM design_settings WHERE mode = 'published' ORDER BY id DESC LIMIT 1").get();
     if (prev) {
-      db.prepare("INSERT INTO revision_history (entity_type, entity_id, snapshot_json, summary, created_by) VALUES (?, ?, ?, ?, ?)").run(
+      await db.prepare("INSERT INTO revision_history (entity_type, entity_id, snapshot_json, summary, created_by) VALUES (?, ?, ?, ?, ?)").run(
         "design_settings",
         "theme",
         prev.settings_json,
@@ -2721,37 +2910,37 @@ adminRouter.put("/cms/design", requirePermission("design.manage"), (req, res) =>
         req.authUser.id
       );
     }
-    db.prepare("UPDATE design_settings SET settings_json = ?, updated_by = ?, updated_at = datetime('now') WHERE mode = 'published'").run(
+    await db.prepare("UPDATE design_settings SET settings_json = ?, updated_by = ?, updated_at = datetime('now') WHERE mode = 'published'").run(
       json,
       req.authUser.id
     );
   }
-  logActivity({
+  await logActivity({
     userId: req.authUser.id,
     userEmail: req.authUser.email,
     action: publish ? "Theme Design Published" : "Theme Design Draft Saved",
     entityType: "design_settings"
   });
   res.json({ ok: true });
-});
-adminRouter.post("/cms/restore/:revisionId", requirePermission("design.manage"), (req, res) => {
+}));
+adminRouter.post("/cms/restore/:revisionId", requirePermission("design.manage"), asyncHandler(async (req, res) => {
   const db = getDb();
-  const rev = db.prepare("SELECT * FROM revision_history WHERE id = ?").get(Number(req.params.revisionId));
+  const rev = await db.prepare("SELECT * FROM revision_history WHERE id = ?").get(Number(req.params.revisionId));
   if (!rev) {
     res.status(404).json({ error: "Revision not found." });
     return;
   }
   if (rev.entity_type === "design_settings") {
-    db.prepare("UPDATE design_settings SET settings_json = ?, updated_by = ?, updated_at = datetime('now') WHERE mode IN ('draft','published')").run(
+    await db.prepare("UPDATE design_settings SET settings_json = ?, updated_by = ?, updated_at = datetime('now') WHERE mode IN ('draft','published')").run(
       rev.snapshot_json,
       req.authUser.id
     );
   } else if (rev.entity_type === "home_sections") {
     const sections = JSON.parse(rev.snapshot_json);
     for (const draftFlag of [0, 1]) {
-      db.prepare("DELETE FROM page_sections WHERE page_slug = 'home' AND is_draft = ?").run(draftFlag);
-      sections.forEach((s, idx) => {
-        db.prepare(
+      await db.prepare("DELETE FROM page_sections WHERE page_slug = 'home' AND is_draft = ?").run(draftFlag);
+      for (const [idx, s] of sections.entries()) {
+        await db.prepare(
           `INSERT INTO page_sections (page_slug, section_key, section_type, title, subtitle, content_json, layout_variant, sort_order, is_enabled, is_draft)
            VALUES ('home', ?, ?, ?, ?, ?, ?, ?, ?, ?)`
         ).run(
@@ -2765,16 +2954,16 @@ adminRouter.post("/cms/restore/:revisionId", requirePermission("design.manage"),
           Number(s.is_enabled ?? 1),
           draftFlag
         );
-      });
+      }
     }
   }
-  logActivity({ userId: req.authUser.id, userEmail: req.authUser.email, action: "Revision Restored", entityType: rev.entity_type, entityId: req.params.revisionId });
+  await logActivity({ userId: req.authUser.id, userEmail: req.authUser.email, action: "Revision Restored", entityType: rev.entity_type, entityId: req.params.revisionId });
   res.json({ ok: true });
-});
-adminRouter.put("/cms/pages/:slug", requirePermission("cms.manage"), (req, res) => {
+}));
+adminRouter.put("/cms/pages/:slug", requirePermission("cms.manage"), asyncHandler(async (req, res) => {
   const slug = cleanString(req.params.slug, 100);
   const b = req.body || {};
-  getDb().prepare(
+  await getDb().prepare(
     `UPDATE page_content SET page_title = ?, seo_title = ?, seo_description = ?, og_image = ?, content_json = ?, updated_at = datetime('now')
        WHERE page_slug = ?`
   ).run(
@@ -2785,16 +2974,16 @@ adminRouter.put("/cms/pages/:slug", requirePermission("cms.manage"), (req, res) 
     typeof b.content_json === "string" ? b.content_json : JSON.stringify(b.content || {}),
     slug
   );
-  logActivity({ userId: req.authUser.id, userEmail: req.authUser.email, action: "CMS Page Updated", entityType: "page_content", entityId: slug });
+  await logActivity({ userId: req.authUser.id, userEmail: req.authUser.email, action: "CMS Page Updated", entityType: "page_content", entityId: slug });
   res.json({ ok: true });
-});
-adminRouter.put("/cms/navigation", requirePermission("cms.manage"), (req, res) => {
+}));
+adminRouter.put("/cms/navigation", requirePermission("cms.manage"), asyncHandler(async (req, res) => {
   const items = Array.isArray(req.body?.items) ? req.body.items : [];
   const db = getDb();
-  db.prepare("DELETE FROM navigation_menus WHERE location = 'header'").run();
-  items.forEach((it, idx) => {
+  await db.prepare("DELETE FROM navigation_menus WHERE location = 'header'").run();
+  for (const [idx, it] of items.entries()) {
     if (it.label && it.url && isSafeHttpOrRelativeUrl(it.url)) {
-      db.prepare("INSERT INTO navigation_menus (location, label, url, sort_order, is_active) VALUES (?, ?, ?, ?, ?)").run(
+      await db.prepare("INSERT INTO navigation_menus (location, label, url, sort_order, is_active) VALUES (?, ?, ?, ?, ?)").run(
         "header",
         cleanString(it.label, 60),
         cleanString(it.url, 200),
@@ -2802,43 +2991,43 @@ adminRouter.put("/cms/navigation", requirePermission("cms.manage"), (req, res) =
         it.is_active === false || it.is_active === 0 ? 0 : 1
       );
     }
-  });
+  }
   res.json({ ok: true });
-});
-adminRouter.get("/settings", requirePermission("settings.manage"), (_req, res) => {
-  const rows = getDb().prepare("SELECT setting_key, setting_value, setting_group, is_secret FROM website_settings").all();
+}));
+adminRouter.get("/settings", requirePermission("settings.manage"), asyncHandler(async (_req, res) => {
+  const rows = await getDb().prepare("SELECT setting_key, setting_value, setting_group, is_secret FROM website_settings").all();
   const settings = {};
   for (const r of rows) {
     settings[r.setting_key] = r.is_secret ? r.setting_value ? "\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022" : "" : r.setting_value;
   }
   res.json({ settings });
-});
-adminRouter.put("/settings", requirePermission("settings.manage"), (req, res) => {
+}));
+adminRouter.put("/settings", requirePermission("settings.manage"), asyncHandler(async (req, res) => {
   const incoming = req.body?.settings || {};
   const db = getDb();
   for (const [key, rawVal] of Object.entries(incoming)) {
     const val = String(rawVal ?? "");
     if (key === "smtp_pass" && (val === "" || val === "\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022")) continue;
-    db.prepare(
+    await db.prepare(
       `INSERT INTO website_settings (setting_key, setting_value, updated_at) VALUES (?, ?, datetime('now'))
        ON CONFLICT(setting_key) DO UPDATE SET setting_value = excluded.setting_value, updated_at = datetime('now')`
     ).run(cleanString(key, 80), val.slice(0, 4e3));
   }
-  logActivity({ userId: req.authUser.id, userEmail: req.authUser.email, action: "Website Settings Updated", entityType: "settings" });
+  await logActivity({ userId: req.authUser.id, userEmail: req.authUser.email, action: "Website Settings Updated", entityType: "settings" });
   res.json({ ok: true });
-});
-adminRouter.get("/users", requirePermission("users.manage"), (_req, res) => {
+}));
+adminRouter.get("/users", requirePermission("users.manage"), asyncHandler(async (_req, res) => {
   const db = getDb();
-  const users = db.prepare(
+  const users = await db.prepare(
     `SELECT u.id, u.full_name, u.email, u.is_active, u.last_login_at, u.created_at, r.id as role_id, r.name as role_name, r.slug as role_slug
        FROM admin_users u JOIN roles r ON r.id = u.role_id ORDER BY u.id ASC`
   ).all();
-  const roles = db.prepare("SELECT * FROM roles ORDER BY id ASC").all();
-  const permissions = db.prepare("SELECT * FROM permissions ORDER BY module, id").all();
-  const rolePermissions = db.prepare("SELECT * FROM role_permissions").all();
+  const roles = await db.prepare("SELECT * FROM roles ORDER BY id ASC").all();
+  const permissions = await db.prepare("SELECT * FROM permissions ORDER BY module, id").all();
+  const rolePermissions = await db.prepare("SELECT * FROM role_permissions").all();
   res.json({ users, roles, permissions, rolePermissions });
-});
-adminRouter.post("/users", requirePermission("users.manage"), (req, res) => {
+}));
+adminRouter.post("/users", requirePermission("users.manage"), asyncHandler(async (req, res) => {
   const b = req.body || {};
   const fullName = cleanString(b.full_name, 120);
   const email = cleanString(b.email, 160).toLowerCase();
@@ -2855,14 +3044,14 @@ adminRouter.post("/users", requirePermission("users.manage"), (req, res) => {
   }
   const db = getDb();
   try {
-    const r = db.prepare("INSERT INTO admin_users (full_name, email, password_hash, role_id, is_active) VALUES (?, ?, ?, ?, 1)").run(fullName, email, hashPassword(password), roleId);
-    logActivity({ userId: req.authUser.id, userEmail: req.authUser.email, action: "Admin User Created", entityType: "admin_user", entityId: Number(r.lastInsertRowid), details: email });
+    const r = await db.prepare("INSERT INTO admin_users (full_name, email, password_hash, role_id, is_active) VALUES (?, ?, ?, ?, 1)").run(fullName, email, hashPassword(password), roleId);
+    await logActivity({ userId: req.authUser.id, userEmail: req.authUser.email, action: "Admin User Created", entityType: "admin_user", entityId: Number(r.lastInsertRowid), details: email });
     res.status(201).json({ id: Number(r.lastInsertRowid) });
   } catch {
     res.status(409).json({ error: "An account with that email already exists." });
   }
-});
-adminRouter.patch("/users/:id", requirePermission("users.manage"), (req, res) => {
+}));
+adminRouter.patch("/users/:id", requirePermission("users.manage"), asyncHandler(async (req, res) => {
   const id = Number(req.params.id);
   const b = req.body || {};
   const db = getDb();
@@ -2870,19 +3059,19 @@ adminRouter.patch("/users/:id", requirePermission("users.manage"), (req, res) =>
     res.status(400).json({ error: "You cannot deactivate your own active session." });
     return;
   }
-  db.prepare("UPDATE admin_users SET role_id = ?, is_active = ?, updated_at = datetime('now') WHERE id = ?").run(
+  await db.prepare("UPDATE admin_users SET role_id = ?, is_active = ?, updated_at = datetime('now') WHERE id = ?").run(
     Number(b.role_id),
     b.is_active ? 1 : 0,
     id
   );
   res.json({ ok: true });
-});
-adminRouter.get("/security/logs", requirePermission("security.manage"), (_req, res) => {
+}));
+adminRouter.get("/security/logs", requirePermission("security.manage"), asyncHandler(async (_req, res) => {
   const db = getDb();
-  const logs = db.prepare("SELECT * FROM activity_logs ORDER BY created_at DESC, id DESC LIMIT 100").all();
+  const logs = await db.prepare("SELECT * FROM activity_logs ORDER BY created_at DESC, id DESC LIMIT 100").all();
   res.json({ logs, installLocked: isInstallLocked() });
-});
-adminRouter.get("/security/backup", requirePermission("security.manage"), (req, res) => {
+}));
+adminRouter.get("/security/backup", requirePermission("security.manage"), asyncHandler(async (req, res) => {
   const db = getDb();
   const tables = [
     "product_categories",
@@ -2910,16 +3099,16 @@ adminRouter.get("/security/backup", requirePermission("security.manage"), (req, 
   const snapshot = {};
   for (const t of tables) {
     if (t === "website_settings") {
-      snapshot[t] = db.prepare("SELECT setting_key, setting_value, setting_group, is_secret FROM website_settings WHERE is_secret = 0").all();
+      snapshot[t] = await db.prepare("SELECT setting_key, setting_value, setting_group, is_secret FROM website_settings WHERE is_secret = 0").all();
     } else {
-      snapshot[t] = db.prepare(`SELECT * FROM ${t}`).all();
+      snapshot[t] = await db.prepare(`SELECT * FROM ${t}`).all();
     }
   }
-  logActivity({ userId: req.authUser.id, userEmail: req.authUser.email, action: "Full Database Backup Exported", entityType: "system" });
+  await logActivity({ userId: req.authUser.id, userEmail: req.authUser.email, action: "Full Database Backup Exported", entityType: "system" });
   res.setHeader("Content-Disposition", `attachment; filename="theraya-backup-${(/* @__PURE__ */ new Date()).toISOString().slice(0, 10)}.json"`);
   res.json({ exportedAt: (/* @__PURE__ */ new Date()).toISOString(), version: "1.0", data: snapshot });
-});
-adminRouter.post("/security/restore", requirePermission("security.manage"), (req, res) => {
+}));
+adminRouter.post("/security/restore", requirePermission("security.manage"), asyncHandler(async (req, res) => {
   const data = req.body?.data;
   if (!data || typeof data !== "object") {
     res.status(400).json({ error: "Invalid backup payload." });
@@ -2929,23 +3118,25 @@ adminRouter.post("/security/restore", requirePermission("security.manage"), (req
   if (Array.isArray(data.website_settings)) {
     for (const s of data.website_settings) {
       if (s.setting_key && !s.is_secret) {
-        db.prepare(
+        await db.prepare(
           "INSERT INTO website_settings (setting_key, setting_value, setting_group) VALUES (?, ?, ?) ON CONFLICT(setting_key) DO UPDATE SET setting_value = excluded.setting_value"
         ).run(s.setting_key, s.setting_value, s.setting_group || "general");
       }
     }
   }
-  logActivity({ userId: req.authUser.id, userEmail: req.authUser.email, action: "Settings Restored From Backup", entityType: "system" });
+  await logActivity({ userId: req.authUser.id, userEmail: req.authUser.email, action: "Settings Restored From Backup", entityType: "system" });
   res.json({ ok: true, message: "Backup configuration restored." });
-});
+}));
 
 // server.ts
 async function startServer() {
   let startupDbError = null;
+  let dbDialect = "unknown";
   try {
     ensureAppDirectories();
-    runMigrations();
-    seedInitialData();
+    dbDialect = getDb().dialect;
+    await runMigrations();
+    await seedInitialData();
   } catch (err) {
     startupDbError = err instanceof Error ? err.message : String(err);
     console.error("[THE RAYA] Startup database error:", startupDbError);
@@ -2976,7 +3167,7 @@ Sitemap: ${baseUrl}/sitemap.xml
 `
     );
   });
-  app.get("/sitemap.xml", (req, res) => {
+  app.get("/sitemap.xml", asyncHandler(async (req, res) => {
     const baseUrl = (process.env.APP_URL || `${req.protocol}://${req.get("host")}`).replace(/\/$/, "");
     const db = getDb();
     const staticPaths = [
@@ -2996,15 +3187,15 @@ Sitemap: ${baseUrl}/sitemap.xml
       "/terms-and-conditions",
       "/cookie-policy"
     ];
-    const products = db.prepare("SELECT slug, updated_at FROM products WHERE is_published = 1").all();
-    const posts = db.prepare("SELECT slug, updated_at FROM blog_posts WHERE status = 'published'").all();
+    const products = await db.prepare("SELECT slug, updated_at FROM products WHERE is_published = 1").all();
+    const posts = await db.prepare("SELECT slug, updated_at FROM blog_posts WHERE status = 'published'").all();
     const urls = [
       ...staticPaths.map((p) => `<url><loc>${baseUrl}${p}</loc><changefreq>weekly</changefreq></url>`),
       ...products.map(
-        (p) => `<url><loc>${baseUrl}/products/${p.slug}</loc><lastmod>${(p.updated_at || "").slice(0, 10)}</lastmod></url>`
+        (p) => `<url><loc>${baseUrl}/products/${p.slug}</loc><lastmod>${String(p.updated_at || "").slice(0, 10)}</lastmod></url>`
       ),
       ...posts.map(
-        (b) => `<url><loc>${baseUrl}/resources/${b.slug}</loc><lastmod>${(b.updated_at || "").slice(0, 10)}</lastmod></url>`
+        (b) => `<url><loc>${baseUrl}/resources/${b.slug}</loc><lastmod>${String(b.updated_at || "").slice(0, 10)}</lastmod></url>`
       )
     ].join("\n  ");
     res.type("application/xml").send(
@@ -3013,13 +3204,13 @@ Sitemap: ${baseUrl}/sitemap.xml
   ${urls}
 </urlset>`
     );
-  });
+  }));
   app.get("/api/health", (_req, res) => {
     if (startupDbError) {
-      res.status(503).json({ ok: false, nodeVersion: process.version, error: startupDbError });
+      res.status(503).json({ ok: false, dbDialect, nodeVersion: process.version, error: startupDbError });
       return;
     }
-    res.json({ ok: true, nodeVersion: process.version });
+    res.json({ ok: true, dbDialect, nodeVersion: process.version });
   });
   app.use("/api", (req, res, next) => {
     if (startupDbError && req.path !== "/health") {
@@ -3034,6 +3225,12 @@ Sitemap: ${baseUrl}/sitemap.xml
   app.use("/api/admin", adminRouter);
   app.use("/api", (_req, res) => {
     res.status(404).json({ error: "API endpoint not found." });
+  });
+  app.use((err, req, res, _next) => {
+    const message = err instanceof Error ? err.message : "Internal server error.";
+    console.error("[THE RAYA] Request error:", req.method, req.originalUrl, message);
+    if (res.headersSent) return;
+    res.status(500).json({ error: req.path.startsWith("/api") ? message : "Unexpected server error." });
   });
   const distCandidates = [
     path3.resolve(process.cwd(), "dist"),
@@ -3063,7 +3260,7 @@ Sitemap: ${baseUrl}/sitemap.xml
     });
   }
   app.listen(PORT, "0.0.0.0", () => {
-    console.log(`THE RAYA server listening on http://localhost:${PORT}`);
+    console.log(`THE RAYA server listening on http://localhost:${PORT} (DB: ${dbDialect})`);
   });
 }
 startServer().catch((err) => {

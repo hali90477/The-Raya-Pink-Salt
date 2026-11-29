@@ -10,7 +10,7 @@ export const IMG_SHIP = '/src/assets/images/cargo_export_ship_1795883457344.jpg'
 export const IMG_MINE = '/src/assets/images/himalayan_salt_mine_1795883456622.jpg';
 export const OFFICIAL_LOGO = '/assets/aistudio/file_000000009368820b89c7ec43a7a6edab_d3283cd1.png';
 
-export function seedInitialData(): void {
+export async function seedInitialData(): Promise<void> {
   const db = getDb();
 
   // 1. Seed Roles & Permissions
@@ -22,7 +22,7 @@ export function seedInitialData(): void {
   ];
 
   for (const r of roles) {
-    db.prepare('INSERT OR IGNORE INTO roles (slug, name, description) VALUES (?, ?, ?)').run(r.slug, r.name, r.description);
+    await db.prepare('INSERT OR IGNORE INTO roles (slug, name, description) VALUES (?, ?, ?)').run(r.slug, r.name, r.description);
   }
 
   const perms = [
@@ -44,11 +44,11 @@ export function seedInitialData(): void {
   ];
 
   for (const p of perms) {
-    db.prepare('INSERT OR IGNORE INTO permissions (perm_key, label, module) VALUES (?, ?, ?)').run(p.key, p.label, p.module);
+    await db.prepare('INSERT OR IGNORE INTO permissions (perm_key, label, module) VALUES (?, ?, ?)').run(p.key, p.label, p.module);
   }
 
-  const roleRows = db.prepare('SELECT id, slug FROM roles').all() as { id: number; slug: string }[];
-  const permRows = db.prepare('SELECT id, perm_key FROM permissions').all() as { id: number; perm_key: string }[];
+  const roleRows = await db.prepare('SELECT id, slug FROM roles').all<{ id: number; slug: string }>();
+  const permRows = await db.prepare('SELECT id, perm_key FROM permissions').all<{ id: number; perm_key: string }>();
   const permMap = new Map(permRows.map((p) => [p.perm_key, p.id]));
 
   const rolePerms: Record<string, string[]> = {
@@ -62,7 +62,7 @@ export function seedInitialData(): void {
     for (const key of rolePerms[role.slug] || []) {
       const pid = permMap.get(key);
       if (pid) {
-        db.prepare('INSERT OR IGNORE INTO role_permissions (role_id, permission_id) VALUES (?, ?)').run(role.id, pid);
+        await db.prepare('INSERT OR IGNORE INTO role_permissions (role_id, permission_id) VALUES (?, ?)').run(role.id, pid);
       }
     }
   }
@@ -73,25 +73,25 @@ export function seedInitialData(): void {
   const initialAdminEmail = configuredAdminEmail || 'info@rayapinksalt.store';
   const initialAdminPassword = process.env.ADMIN_INITIAL_PASSWORD || process.env.ADMIN_PASSWORD || '';
 
-  const adminCount = (db.prepare('SELECT COUNT(*) as c FROM admin_users').get() as { c: number }).c;
+  const adminCount = Number((await db.prepare('SELECT COUNT(*) as c FROM admin_users').get<{ c: number }>())?.c ?? 0);
   if (adminCount === 0 && initialAdminPassword.length >= 8) {
     const superRole = roleRows.find((r) => r.slug === 'super_admin');
     if (superRole) {
-      db.prepare(
+      await db.prepare(
         'INSERT OR IGNORE INTO admin_users (full_name, email, password_hash, role_id) VALUES (?, ?, ?, ?)'
       ).run('THE RAYA Super Admin', initialAdminEmail, hashPassword(initialAdminPassword), superRole.id);
     }
   } else if (adminCount === 1 && configuredAdminEmail && configuredAdminEmail !== 'admin@theraya.pk') {
-    const defaultSeeded = db
+    const defaultSeeded = await db
       .prepare("SELECT id FROM admin_users WHERE email = 'admin@theraya.pk' AND full_name = 'THE RAYA Super Admin'")
-      .get() as { id: number } | undefined;
+      .get<{ id: number }>();
     if (defaultSeeded) {
-      db.prepare('UPDATE admin_users SET email = ? WHERE id = ?').run(configuredAdminEmail, defaultSeeded.id);
+      await db.prepare('UPDATE admin_users SET email = ? WHERE id = ?').run(configuredAdminEmail, defaultSeeded.id);
     }
   }
 
   // 2. Seed Product Categories & Products (only if empty)
-  const catCount = (db.prepare('SELECT COUNT(*) as c FROM product_categories').get() as { c: number }).c;
+  const catCount = Number((await db.prepare('SELECT COUNT(*) as c FROM product_categories').get<{ c: number }>())?.c ?? 0);
   if (catCount === 0) {
     const categories = [
       { name: 'Pink Salt Chunks', slug: 'pink-salt-chunks', desc: 'Hand-selected natural rock salt chunks for food mills, brine, and wellness.', img: IMG_CHUNKS_BLOCKS, order: 1 },
@@ -103,12 +103,12 @@ export function seedInitialData(): void {
     ];
 
     for (const c of categories) {
-      db.prepare(
+      await db.prepare(
         'INSERT INTO product_categories (name, slug, description, image_url, sort_order) VALUES (?, ?, ?, ?, ?)'
       ).run(c.name, c.slug, c.desc, c.img, c.order);
     }
 
-    const catRows = db.prepare('SELECT id, slug FROM product_categories').all() as { id: number; slug: string }[];
+    const catRows = await db.prepare('SELECT id, slug FROM product_categories').all<{ id: number; slug: string }>();
     const catBySlug = new Map(catRows.map((c) => [c.slug, c.id]));
 
     const products = [
@@ -259,7 +259,7 @@ export function seedInitialData(): void {
     ];
 
     for (const p of products) {
-      const res = db
+      const res = await db
         .prepare(
           `INSERT INTO products (
             category_id, name, slug, short_description, full_description,
@@ -287,22 +287,22 @@ export function seedInitialData(): void {
         );
 
       const productId = Number(res.lastInsertRowid);
-      p.gallery.forEach((imgUrl, idx) => {
-        db.prepare(
+      for (const [idx, imgUrl] of p.gallery.entries()) {
+        await db.prepare(
           'INSERT INTO product_images (product_id, image_url, alt_text, sort_order) VALUES (?, ?, ?, ?)'
         ).run(productId, imgUrl, `${p.name} view ${idx + 1}`, idx);
-      });
+      }
 
-      p.specs.forEach(([k, v, u], idx) => {
-        db.prepare(
+      for (const [idx, [k, v, u]] of p.specs.entries()) {
+        await db.prepare(
           'INSERT INTO product_specifications (product_id, spec_key, spec_value, unit, sort_order) VALUES (?, ?, ?, ?, ?)'
         ).run(productId, k, v, u, idx);
-      });
+      }
     }
   }
 
   // 3. Seed Export Destinations
-  const destCount = (db.prepare('SELECT COUNT(*) as c FROM export_destinations').get() as { c: number }).c;
+  const destCount = Number((await db.prepare('SELECT COUNT(*) as c FROM export_destinations').get<{ c: number }>())?.c ?? 0);
   if (destCount === 0) {
     const destinations = [
       { name: 'United Arab Emirates', code: 'AE', region: 'Middle East', methods: 'Sea Freight (Jebel Ali), Air Freight', transit: '7–12 Days', vol: '1 x 20ft FCL / LCL', notes: 'GCC halal & municipality documentation supported.', x: 63, y: 46 },
@@ -315,7 +315,7 @@ export function seedInitialData(): void {
       { name: 'Canada', code: 'CA', region: 'North America', methods: 'Sea Freight (Vancouver/Montreal)', transit: '28–36 Days', vol: '1 x 20ft FCL', notes: 'CFIA-ready bilingual labeling for private label.', x: 21, y: 27 },
     ];
     for (const d of destinations) {
-      db.prepare(
+      await db.prepare(
         `INSERT INTO export_destinations (country_name, country_code, region, shipping_methods, transit_time_days, min_order_volume, notes, map_x, map_y)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
       ).run(d.name, d.code, d.region, d.methods, d.transit, d.vol, d.notes, d.x, d.y);
@@ -323,7 +323,7 @@ export function seedInitialData(): void {
   }
 
   // 4. Seed Packaging Options
-  const pkgCount = (db.prepare('SELECT COUNT(*) as c FROM packaging_options').get() as { c: number }).c;
+  const pkgCount = Number((await db.prepare('SELECT COUNT(*) as c FROM packaging_options').get<{ c: number }>())?.c ?? 0);
   if (pkgCount === 0) {
     const pkgs = [
       {
@@ -364,7 +364,7 @@ export function seedInitialData(): void {
       },
     ];
     for (const pk of pkgs) {
-      db.prepare(
+      await db.prepare(
         `INSERT INTO packaging_options (name, category_type, sizes_available, material, private_label_supported, moq, description, image_url)
          VALUES (?, ?, ?, ?, 1, ?, ?, ?)`
       ).run(pk.name, pk.type, pk.sizes, pk.material, pk.moq, pk.desc, pk.img);
@@ -372,7 +372,7 @@ export function seedInitialData(): void {
   }
 
   // 5. Seed Blog Categories & Posts
-  const blogCatCount = (db.prepare('SELECT COUNT(*) as c FROM blog_categories').get() as { c: number }).c;
+  const blogCatCount = Number((await db.prepare('SELECT COUNT(*) as c FROM blog_categories').get<{ c: number }>())?.c ?? 0);
   if (blogCatCount === 0) {
     const bCats = [
       { name: 'Export & Logistics', slug: 'export-logistics', desc: 'International shipping, Incoterms, and bulk procurement guides.' },
@@ -380,9 +380,9 @@ export function seedInitialData(): void {
       { name: 'Culinary & Commercial', slug: 'culinary-commercial', desc: 'Product grades, private-label packaging, and commercial applications.' },
     ];
     for (const bc of bCats) {
-      db.prepare('INSERT INTO blog_categories (name, slug, description) VALUES (?, ?, ?)').run(bc.name, bc.slug, bc.desc);
+      await db.prepare('INSERT INTO blog_categories (name, slug, description) VALUES (?, ?, ?)').run(bc.name, bc.slug, bc.desc);
     }
-    const bcRows = db.prepare('SELECT id, slug FROM blog_categories').all() as { id: number; slug: string }[];
+    const bcRows = await db.prepare('SELECT id, slug FROM blog_categories').all<{ id: number; slug: string }>();
     const bcMap = new Map(bcRows.map((b) => [b.slug, b.id]));
 
     const posts = [
@@ -416,7 +416,7 @@ export function seedInitialData(): void {
     ];
 
     for (const post of posts) {
-      db.prepare(
+      await db.prepare(
         `INSERT INTO blog_posts (category_id, title, slug, excerpt, content, featured_image, author_name, seo_title, seo_description, status, published_at)
          VALUES (?, ?, ?, ?, ?, ?, 'THE RAYA Export Desk', ?, ?, 'published', ?)`
       ).run(
@@ -434,9 +434,9 @@ export function seedInitialData(): void {
   }
 
   // 6. Seed Sample Testimonials (explicitly marked is_sample = 1)
-  const testCount = (db.prepare('SELECT COUNT(*) as c FROM testimonials').get() as { c: number }).c;
+  const testCount = Number((await db.prepare('SELECT COUNT(*) as c FROM testimonials').get<{ c: number }>())?.c ?? 0);
   if (testCount === 0) {
-    db.prepare(
+    await db.prepare(
       `INSERT INTO testimonials (customer_name, company_name, country, quote_text, rating, is_sample, is_published, sort_order)
        VALUES (?, ?, ?, ?, ?, 1, 1, 1)`
     ).run(
@@ -446,7 +446,7 @@ export function seedInitialData(): void {
       'Sample buyer reference — replace with verified client feedback in Admin > Content Manager. Consistent grain sizing, clean moisture-lined 25kg export bags, and timely Karachi port dispatch.',
       5
     );
-    db.prepare(
+    await db.prepare(
       `INSERT INTO testimonials (customer_name, company_name, country, quote_text, rating, is_sample, is_published, sort_order)
        VALUES (?, ?, ?, ?, ?, 1, 1, 2)`
     ).run(
@@ -492,13 +492,13 @@ export function seedInitialData(): void {
   ];
 
   for (const [k, v, g, sec] of settingsDefaults) {
-    db.prepare(
+    await db.prepare(
       'INSERT OR IGNORE INTO website_settings (setting_key, setting_value, setting_group, is_secret) VALUES (?, ?, ?, ?)'
     ).run(k, v, g, sec);
   }
 
   // 8. Seed Navigation Menus
-  const navCount = (db.prepare('SELECT COUNT(*) as c FROM navigation_menus').get() as { c: number }).c;
+  const navCount = Number((await db.prepare('SELECT COUNT(*) as c FROM navigation_menus').get<{ c: number }>())?.c ?? 0);
   if (navCount === 0) {
     const headerItems = [
       { label: 'Home', url: '/', order: 1 },
@@ -510,7 +510,7 @@ export function seedInitialData(): void {
       { label: 'Contact Us', url: '/contact', order: 7 },
     ];
     for (const item of headerItems) {
-      db.prepare('INSERT INTO navigation_menus (location, label, url, sort_order) VALUES (?, ?, ?, ?)').run(
+      await db.prepare('INSERT INTO navigation_menus (location, label, url, sort_order) VALUES (?, ?, ?, ?)').run(
         'header',
         item.label,
         item.url,
@@ -520,7 +520,7 @@ export function seedInitialData(): void {
   }
 
   // 9. Seed Homepage Sections (published + draft)
-  const secCount = (db.prepare("SELECT COUNT(*) as c FROM page_sections WHERE page_slug = 'home'").get() as { c: number }).c;
+  const secCount = Number((await db.prepare("SELECT COUNT(*) as c FROM page_sections WHERE page_slug = 'home'").get<{ c: number }>())?.c ?? 0);
   if (secCount === 0) {
     const homeSections = [
       {
@@ -703,7 +703,7 @@ export function seedInitialData(): void {
 
     for (const draftFlag of [0, 1]) {
       for (const s of homeSections) {
-        db.prepare(
+        await db.prepare(
           `INSERT INTO page_sections (page_slug, section_key, section_type, title, subtitle, content_json, layout_variant, sort_order, is_enabled, is_draft)
            VALUES ('home', ?, ?, ?, ?, ?, 'default', ?, 1, ?)`
         ).run(s.key, s.type, s.title, s.subtitle, JSON.stringify(s.content), s.order, draftFlag);
@@ -712,7 +712,7 @@ export function seedInitialData(): void {
   }
 
   // 10. Seed Design Settings (published + draft)
-  const designCount = (db.prepare('SELECT COUNT(*) as c FROM design_settings').get() as { c: number }).c;
+  const designCount = Number((await db.prepare('SELECT COUNT(*) as c FROM design_settings').get<{ c: number }>())?.c ?? 0);
   if (designCount === 0) {
     const defaultTokens = {
       primaryColor: '#6E202A',
@@ -730,18 +730,18 @@ export function seedInitialData(): void {
       buttonRadius: '8px',
       cardBorderStyle: 'hairline',
     };
-    db.prepare('INSERT INTO design_settings (mode, settings_json, is_active) VALUES (?, ?, 1)').run(
+    await db.prepare('INSERT INTO design_settings (mode, settings_json, is_active) VALUES (?, ?, 1)').run(
       'published',
       JSON.stringify(defaultTokens)
     );
-    db.prepare('INSERT INTO design_settings (mode, settings_json, is_active) VALUES (?, ?, 1)').run(
+    await db.prepare('INSERT INTO design_settings (mode, settings_json, is_active) VALUES (?, ?, 1)').run(
       'draft',
       JSON.stringify(defaultTokens)
     );
   }
 
   // 11. Seed Page Content for Sub-Pages
-  const pageCount = (db.prepare('SELECT COUNT(*) as c FROM page_content').get() as { c: number }).c;
+  const pageCount = Number((await db.prepare('SELECT COUNT(*) as c FROM page_content').get<{ c: number }>())?.c ?? 0);
   if (pageCount === 0) {
     const pages = [
       {
@@ -877,7 +877,7 @@ export function seedInitialData(): void {
     ];
 
     for (const pg of pages) {
-      db.prepare(
+      await db.prepare(
         `INSERT INTO page_content (page_slug, page_title, seo_title, seo_description, content_json)
          VALUES (?, ?, ?, ?, ?)`
       ).run(pg.slug, pg.title, pg.seoTitle, pg.seoDesc, JSON.stringify(pg.content));

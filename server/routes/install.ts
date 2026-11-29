@@ -7,17 +7,19 @@ import {
   isInstallLocked,
   removeInstallLock,
   runMigrations,
+  testMysqlConnection,
   writeInstallLock,
 } from '../db.ts';
-import { hashPassword, logActivity, requireAuth, requirePermission } from '../auth.ts';
+import { asyncHandler, hashPassword, logActivity, requireAuth, requirePermission } from '../auth.ts';
 import { cleanString, isValidEmail, validatePasswordStrength } from '../validation.ts';
 import { seedInitialData } from '../seed.ts';
 
 export const installRouter = Router();
 
-installRouter.get('/status', (_req, res) => {
+installRouter.get('/status', asyncHandler(async (_req, res) => {
   const db = getDb();
-  const adminCount = (db.prepare('SELECT COUNT(*) as c FROM admin_users').get() as { c: number }).c;
+  const countRow = await db.prepare('SELECT COUNT(*) as c FROM admin_users').get<{ c: number }>();
+  const adminCount = Number(countRow?.c ?? 0);
   const locked = isInstallLocked();
   const envEmail = cleanString(process.env.ADMIN_INITIAL_EMAIL || process.env.ADMIN_EMAIL || '', 160).toLowerCase();
   res.json({
@@ -25,11 +27,12 @@ installRouter.get('/status', (_req, res) => {
     hasAdmin: adminCount > 0,
     suggestedAdminEmail: !locked ? (isValidEmail(envEmail) ? envEmail : 'info@rayapinksalt.store') : undefined,
     runtime: 'nodejs',
+    dbDialect: db.dialect,
     nodeVersion: process.version,
   });
-});
+}));
 
-installRouter.get('/check', (_req, res) => {
+installRouter.get('/check', asyncHandler(async (_req, res) => {
   if (isInstallLocked()) {
     res.status(403).json({ error: 'Installation is locked. Sign in as Super Admin to manage system setup.' });
     return;
@@ -48,36 +51,42 @@ installRouter.get('/check', (_req, res) => {
   };
 
   const nodeMajor = Number(process.version.replace(/^v/, '').split('.')[0]);
-  let sqliteAvailable = false;
+  let dbAvailable = false;
+  let dbDialect: 'mysql' | 'sqlite' = 'sqlite';
   try {
     const db = getDb();
-    db.prepare('SELECT 1').get();
-    sqliteAvailable = true;
+    dbDialect = db.dialect;
+    await db.prepare('SELECT 1').get();
+    dbAvailable = true;
   } catch {
-    sqliteAvailable = false;
+    dbAvailable = false;
   }
 
   const checks = [
     {
       key: 'runtime_version',
-      label: 'Runtime Version (Node.js 22+ / cPanel PHP 8.2+)',
+      label: 'Runtime Version (Node.js 20+ / Hostinger Node.js)',
       passed: nodeMajor >= 20,
-      detail: `Active runtime: Node.js ${process.version} (cPanel PHP 8.2+ package also bundled in /php-cpanel)`,
-      fix: 'Upgrade Node.js to v22+ or deploy /php-cpanel to PHP 8.2+ shared hosting.',
+      detail: `Active runtime: Node.js ${process.version}`,
+      fix: 'Select Node.js 20+ or 22+ in Hostinger hPanel Node.js settings.',
     },
     {
       key: 'database_engine',
-      label: 'Relational Database Engine (SQLite / MySQL PDO)',
-      passed: sqliteAvailable,
-      detail: sqliteAvailable ? `Connected to ${DB_PATH}` : 'Database connection unavailable',
-      fix: 'Ensure Node 22 node:sqlite is enabled or configure MySQL 8 in cPanel installer.',
+      label: dbDialect === 'mysql' ? 'Hostinger MySQL Database Pool' : 'Relational Database Engine (SQLite / Hostinger MySQL)',
+      passed: dbAvailable,
+      detail: dbAvailable
+        ? dbDialect === 'mysql'
+          ? `Connected to Hostinger MySQL (${process.env.DB_NAME || process.env.MYSQL_DATABASE || 'configured pool'})`
+          : `Connected to local SQLite (${DB_PATH})`
+        : 'Database connection unavailable',
+      fix: 'Set DB_HOST, DB_PORT, DB_NAME, DB_USER, and DB_PASSWORD in Hostinger Environment Variables.',
     },
     {
       key: 'migrations_dir',
       label: 'SQL Migration Scripts Readable',
       passed: fs.existsSync(MIGRATIONS_DIR),
       detail: MIGRATIONS_DIR,
-      fix: 'Ensure server/migrations/001_initial.sql is present.',
+      fix: 'Ensure server/migrations/001_mysql.sql and 001_initial.sql are present.',
     },
     {
       key: 'uploads_writable',
@@ -98,7 +107,7 @@ installRouter.get('/check', (_req, res) => {
       label: 'SSL / Reverse Proxy Header Support',
       passed: true,
       detail: process.env.APP_URL ? `Configured APP_URL: ${process.env.APP_URL}` : 'Ready for HTTPS reverse proxy',
-      fix: 'Enable Force HTTPS / Let’s Encrypt SSL in cPanel before production launch.',
+      fix: 'Enable Force HTTPS / Let’s Encrypt SSL in Hostinger before production launch.',
     },
   ];
 
@@ -106,9 +115,9 @@ installRouter.get('/check', (_req, res) => {
     allPassed: checks.every((c) => c.passed),
     checks,
   });
-});
+}));
 
-installRouter.post('/test-db', (req, res) => {
+installRouter.post('/test-db', asyncHandler(async (req, res) => {
   if (isInstallLocked()) {
     res.status(403).json({ error: 'Installation is locked.' });
     return;
@@ -118,32 +127,43 @@ installRouter.post('/test-db', (req, res) => {
   if (mode === 'sqlite') {
     try {
       const db = getDb();
-      const row = db.prepare("SELECT sqlite_version() as v").get() as { v: string };
-      res.json({ ok: true, message: `SQLite ${row.v} connection verified and ready for migrations.` });
+      const row = await db.prepare('SELECT sqlite_version() as v').get<{ v: string }>();
+      const engineLabel = db.dialect === 'mysql' ? 'Hostinger MySQL' : 'SQLite';
+      res.json({ ok: true, message: `${engineLabel} ${row?.v || ''} connection verified and ready for migrations.` });
     } catch (err) {
       res.status(500).json({ ok: false, error: err instanceof Error ? err.message : 'Database connection failed.' });
     }
     return;
   }
 
-  // MySQL credential validation check for cPanel target config
-  const host = cleanString(req.body?.host, 120);
-  const database = cleanString(req.body?.database, 120);
-  const username = cleanString(req.body?.username, 120);
-  const port = Number(req.body?.port) || 3306;
-  if (!host || !database || !username || port < 1 || port > 65535) {
+  // Live Hostinger MySQL connection test
+  const host = cleanString(req.body?.host, 120) || (process.env.DB_HOST || process.env.MYSQL_HOST || '').trim();
+  const database = cleanString(req.body?.database, 120) || (process.env.DB_NAME || process.env.MYSQL_DATABASE || '').trim();
+  const username = cleanString(req.body?.username, 120) || (process.env.DB_USER || process.env.MYSQL_USER || '').trim();
+  const password =
+    req.body?.password !== undefined && req.body?.password !== ''
+      ? String(req.body.password)
+      : process.env.DB_PASSWORD || process.env.MYSQL_PASSWORD || '';
+  const port = Number(req.body?.port || process.env.DB_PORT || 3306);
+
+  if (!host || !database || !username || !Number.isFinite(port) || port < 1 || port > 65535) {
     res.status(400).json({ ok: false, error: 'Provide valid MySQL host, database name, username, and port.' });
+    return;
+  }
+
+  const result = await testMysqlConnection({ host, port, database, user: username, password });
+  if (!result.ok) {
+    res.status(400).json({ ok: false, error: result.error || 'Could not connect to MySQL server.' });
     return;
   }
 
   res.json({
     ok: true,
-    message:
-      'MySQL configuration parameters validated. Live container runs SQLite; upload /php-cpanel/ to cPanel Apache/PHP 8.2 to connect directly to MySQL 8.',
+    message: `Connected to MySQL ${result.version} (${database}@${host}) cleanly. Add DB_HOST, DB_PORT, DB_NAME, DB_USER, DB_PASSWORD in Hostinger Environment Variables for production persistence.`,
   });
-});
+}));
 
-installRouter.post('/run', (req, res) => {
+installRouter.post('/run', asyncHandler(async (req, res) => {
   if (isInstallLocked()) {
     res.status(403).json({ error: 'Installation is already completed and locked.' });
     return;
@@ -175,8 +195,8 @@ installRouter.post('/run', (req, res) => {
   }
 
   ensureAppDirectories();
-  const applied = runMigrations();
-  seedInitialData();
+  const applied = await runMigrations();
+  await seedInitialData();
 
   const db = getDb();
   const settingsUpdates: [string, string][] = [
@@ -187,30 +207,30 @@ installRouter.post('/run', (req, res) => {
     ['default_language', defaultLanguage],
   ];
   for (const [k, v] of settingsUpdates) {
-    db.prepare(
+    await db.prepare(
       `INSERT INTO website_settings (setting_key, setting_value, setting_group, updated_at)
        VALUES (?, ?, 'general', datetime('now'))
        ON CONFLICT(setting_key) DO UPDATE SET setting_value = excluded.setting_value, updated_at = datetime('now')`
     ).run(k, v);
   }
 
-  const superRole = db.prepare("SELECT id FROM roles WHERE slug = 'super_admin'").get() as { id: number } | undefined;
+  const superRole = await db.prepare("SELECT id FROM roles WHERE slug = 'super_admin'").get<{ id: number }>();
   if (!superRole) {
     res.status(500).json({ error: 'Super Admin role missing after seed.' });
     return;
   }
 
   const pwHash = hashPassword(password);
-  const existingAdmin = db.prepare('SELECT id FROM admin_users WHERE email = ?').get(superEmail) as { id: number } | undefined;
+  const existingAdmin = await db.prepare('SELECT id FROM admin_users WHERE email = ?').get<{ id: number }>(superEmail);
   if (existingAdmin) {
-    db.prepare('UPDATE admin_users SET full_name = ?, password_hash = ?, role_id = ?, is_active = 1 WHERE id = ?').run(
+    await db.prepare('UPDATE admin_users SET full_name = ?, password_hash = ?, role_id = ?, is_active = 1 WHERE id = ?').run(
       fullName,
       pwHash,
       superRole.id,
       existingAdmin.id
     );
   } else {
-    db.prepare('INSERT INTO admin_users (full_name, email, password_hash, role_id, is_active) VALUES (?, ?, ?, ?, 1)').run(
+    await db.prepare('INSERT INTO admin_users (full_name, email, password_hash, role_id, is_active) VALUES (?, ?, ?, ?, 1)').run(
       fullName,
       superEmail,
       pwHash,
@@ -222,14 +242,15 @@ installRouter.post('/run', (req, res) => {
     siteName,
     siteUrl,
     superAdminEmail: superEmail,
+    dbDialect: db.dialect,
     migrationsApplied: applied,
   });
 
-  logActivity({
+  await logActivity({
     userEmail: superEmail,
     action: 'System Installation Completed',
     entityType: 'system',
-    details: `Site "${siteName}" installed and locked.`,
+    details: `Site "${siteName}" installed and locked (${db.dialect}).`,
     ipAddress: req.ip || '',
   });
 
@@ -245,11 +266,11 @@ installRouter.post('/run', (req, res) => {
       'Installation lock written (.install.lock)',
     ],
   });
-});
+}));
 
-installRouter.post('/unlock', requireAuth, requirePermission('security.manage'), (req, res) => {
+installRouter.post('/unlock', requireAuth, requirePermission('security.manage'), asyncHandler(async (req, res) => {
   removeInstallLock();
-  logActivity({
+  await logActivity({
     userId: (req as unknown as { authUser?: { id: number; email: string } }).authUser?.id,
     userEmail: (req as unknown as { authUser?: { email: string } }).authUser?.email,
     action: 'Installation Lock Removed',
@@ -258,4 +279,5 @@ installRouter.post('/unlock', requireAuth, requirePermission('security.manage'),
     ipAddress: req.ip || '',
   });
   res.json({ ok: true, locked: false });
-});
+}));
+

@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import type { NextFunction, Request, Response } from 'express';
+import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import { getDb } from './db.ts';
 
 export interface AuthUser {
@@ -13,6 +13,14 @@ export interface AuthUser {
 
 export interface AuthedRequest extends Request {
   authUser?: AuthUser;
+}
+
+export function asyncHandler(
+  fn: (req: AuthedRequest, res: Response, next: NextFunction) => Promise<void> | void
+): RequestHandler {
+  return (req, res, next) => {
+    Promise.resolve(fn(req as AuthedRequest, res, next)).catch(next);
+  };
 }
 
 export function hashPassword(password: string): string {
@@ -35,26 +43,42 @@ export function hashToken(token: string): string {
   return crypto.createHash('sha256').update(token).digest('hex');
 }
 
-export function createSession(userId: number, ip: string, userAgent: string): { token: string; expiresAt: string } {
+function formatUtcDatetime(date: Date): string {
+  return date.toISOString().slice(0, 19).replace('T', ' ');
+}
+
+function parseUtcDatetime(raw: string | Date): number {
+  if (raw instanceof Date) return raw.getTime();
+  const s = String(raw || '').trim();
+  if (!s) return 0;
+  return new Date(s.includes('T') ? s : `${s.replace(' ', 'T')}Z`).getTime();
+}
+
+export async function createSession(
+  userId: number,
+  ip: string,
+  userAgent: string
+): Promise<{ token: string; expiresAt: string }> {
   const db = getDb();
   const token = crypto.randomBytes(32).toString('hex');
   const tokenHash = hashToken(token);
-  const expiresAt = new Date(Date.now() + 1000 * 60 * 60 * 24 * 7).toISOString();
-  db.prepare(
-    'INSERT INTO admin_sessions (user_id, token_hash, ip_address, user_agent, expires_at) VALUES (?, ?, ?, ?, ?)'
-  ).run(userId, tokenHash, ip.slice(0, 80), userAgent.slice(0, 240), expiresAt);
-  return { token, expiresAt };
+  const expiresDate = new Date(Date.now() + 1000 * 60 * 60 * 24 * 7);
+  const expiresAtDb = formatUtcDatetime(expiresDate);
+  await db
+    .prepare('INSERT INTO admin_sessions (user_id, token_hash, ip_address, user_agent, expires_at) VALUES (?, ?, ?, ?, ?)')
+    .run(userId, tokenHash, ip.slice(0, 80), userAgent.slice(0, 240), expiresAtDb);
+  return { token, expiresAt: expiresDate.toISOString() };
 }
 
-export function deleteSessionByToken(token: string): void {
+export async function deleteSessionByToken(token: string): Promise<void> {
   const db = getDb();
-  db.prepare('DELETE FROM admin_sessions WHERE token_hash = ?').run(hashToken(token));
+  await db.prepare('DELETE FROM admin_sessions WHERE token_hash = ?').run(hashToken(token));
 }
 
-export function getAuthUserFromToken(token: string): AuthUser | null {
+export async function getAuthUserFromToken(token: string): Promise<AuthUser | null> {
   if (!token) return null;
   const db = getDb();
-  const row = db
+  const row = await db
     .prepare(
       `SELECT u.id, u.full_name, u.email, u.is_active, r.slug as role_slug, r.name as role_name, s.expires_at, r.id as role_id
        FROM admin_sessions s
@@ -62,33 +86,31 @@ export function getAuthUserFromToken(token: string): AuthUser | null {
        JOIN roles r ON r.id = u.role_id
        WHERE s.token_hash = ?`
     )
-    .get(hashToken(token)) as
-    | {
-        id: number;
-        full_name: string;
-        email: string;
-        is_active: number;
-        role_slug: string;
-        role_name: string;
-        expires_at: string;
-        role_id: number;
-      }
-    | undefined;
+    .get<{
+      id: number;
+      full_name: string;
+      email: string;
+      is_active: number;
+      role_slug: string;
+      role_name: string;
+      expires_at: string;
+      role_id: number;
+    }>(hashToken(token));
 
   if (!row || !row.is_active) return null;
-  if (new Date(row.expires_at).getTime() < Date.now()) {
-    db.prepare('DELETE FROM admin_sessions WHERE token_hash = ?').run(hashToken(token));
+  if (parseUtcDatetime(row.expires_at) < Date.now()) {
+    await db.prepare('DELETE FROM admin_sessions WHERE token_hash = ?').run(hashToken(token));
     return null;
   }
 
-  const perms = db
+  const perms = await db
     .prepare(
       `SELECT p.perm_key
        FROM role_permissions rp
        JOIN permissions p ON p.id = rp.permission_id
        WHERE rp.role_id = ?`
     )
-    .all(row.role_id) as { perm_key: string }[];
+    .all<{ perm_key: string }>(row.role_id);
 
   return {
     id: row.id,
@@ -107,13 +129,16 @@ export function requireAuth(req: AuthedRequest, res: Response, next: NextFunctio
     res.status(401).json({ error: 'Authentication required.' });
     return;
   }
-  const user = getAuthUserFromToken(token);
-  if (!user) {
-    res.status(401).json({ error: 'Session expired or invalid.' });
-    return;
-  }
-  req.authUser = user;
-  next();
+  getAuthUserFromToken(token)
+    .then((user) => {
+      if (!user) {
+        res.status(401).json({ error: 'Session expired or invalid.' });
+        return;
+      }
+      req.authUser = user;
+      next();
+    })
+    .catch(next);
 }
 
 export function requirePermission(permKey: string) {
@@ -131,7 +156,7 @@ export function requirePermission(permKey: string) {
   };
 }
 
-export function logActivity(params: {
+export async function logActivity(params: {
   userId?: number | null;
   userEmail?: string;
   action: string;
@@ -140,22 +165,24 @@ export function logActivity(params: {
   details?: string;
   ipAddress?: string;
   status?: 'success' | 'failed';
-}): void {
+}): Promise<void> {
   try {
     const db = getDb();
-    db.prepare(
-      `INSERT INTO activity_logs (user_id, user_email, action, entity_type, entity_id, details, ip_address, status)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-    ).run(
-      params.userId ?? null,
-      params.userEmail ?? '',
-      params.action,
-      params.entityType ?? '',
-      String(params.entityId ?? ''),
-      params.details ?? '',
-      params.ipAddress ?? '',
-      params.status ?? 'success'
-    );
+    await db
+      .prepare(
+        `INSERT INTO activity_logs (user_id, user_email, action, entity_type, entity_id, details, ip_address, status)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        params.userId ?? null,
+        params.userEmail ?? '',
+        params.action,
+        params.entityType ?? '',
+        String(params.entityId ?? ''),
+        params.details ?? '',
+        params.ipAddress ?? '',
+        params.status ?? 'success'
+      );
   } catch {
     // Non-fatal logging failure
   }

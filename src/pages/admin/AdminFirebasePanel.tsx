@@ -142,10 +142,10 @@ export const AdminFirebasePanel: React.FC = () => {
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h2 className="font-serif-display text-2xl font-semibold text-[#292426]">
-            Cloud Sync & Buyer Portal (Firebase)
+            Firebase Auth &amp; Cloud Buyer Sync
           </h2>
           <p className="text-xs text-[#777174] mt-1">
-            Sync catalog records to Firestore and manage real-time B2B buyer inquiries and quotations.
+            Firebase handles Google Sign-In &amp; real-time buyer tracking alongside your Hostinger MySQL backend database.
           </p>
         </div>
         {user ? (
