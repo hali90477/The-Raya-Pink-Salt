@@ -102,7 +102,12 @@ async function startServer() {
   });
 
   // Vite dev middleware or production static build
-  const distDir = path.resolve(process.cwd(), 'dist');
+  const distCandidates = [
+    path.resolve(process.cwd(), 'dist'),
+    path.resolve(import.meta.dirname, 'dist'),
+    path.resolve(import.meta.dirname, '..', 'dist'),
+  ];
+  const distDir = distCandidates.find((dir) => fs.existsSync(path.join(dir, 'index.html'))) || distCandidates[0];
   const distIndex = path.join(distDir, 'index.html');
   const entryScript = process.argv[1] || '';
   const isCompiledServerJs = path.basename(entryScript).endsWith('.js');

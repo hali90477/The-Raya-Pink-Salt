@@ -8,9 +8,15 @@ import path3 from "node:path";
 import fs from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
-var DATA_DIR = path.resolve(process.cwd(), "data");
-var UPLOADS_DIR = path.resolve(process.cwd(), "uploads");
-var MIGRATIONS_DIR = path.resolve(process.cwd(), "server", "migrations");
+var appRootCandidates = [
+  process.cwd(),
+  import.meta.dirname,
+  path.resolve(import.meta.dirname, "..")
+];
+var APP_ROOT = appRootCandidates.find((dir) => fs.existsSync(path.join(dir, "server", "migrations"))) || process.cwd();
+var DATA_DIR = path.resolve(APP_ROOT, "data");
+var UPLOADS_DIR = path.resolve(APP_ROOT, "uploads");
+var MIGRATIONS_DIR = path.resolve(APP_ROOT, "server", "migrations");
 var DB_PATH = path.join(DATA_DIR, "theraya.db");
 var INSTALL_LOCK_PATH = path.join(DATA_DIR, ".install.lock");
 var dbInstance = null;
@@ -3003,7 +3009,12 @@ Sitemap: ${baseUrl}/sitemap.xml
   app.use("/api", (_req, res) => {
     res.status(404).json({ error: "API endpoint not found." });
   });
-  const distDir = path3.resolve(process.cwd(), "dist");
+  const distCandidates = [
+    path3.resolve(process.cwd(), "dist"),
+    path3.resolve(import.meta.dirname, "dist"),
+    path3.resolve(import.meta.dirname, "..", "dist")
+  ];
+  const distDir = distCandidates.find((dir) => fs4.existsSync(path3.join(dir, "index.html"))) || distCandidates[0];
   const distIndex = path3.join(distDir, "index.html");
   const entryScript = process.argv[1] || "";
   const isCompiledServerJs = path3.basename(entryScript).endsWith(".js");

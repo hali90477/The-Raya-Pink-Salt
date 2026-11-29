@@ -2,9 +2,17 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
-const DATA_DIR = path.resolve(process.cwd(), 'data');
-const UPLOADS_DIR = path.resolve(process.cwd(), 'uploads');
-const MIGRATIONS_DIR = path.resolve(process.cwd(), 'server', 'migrations');
+const appRootCandidates = [
+  process.cwd(),
+  import.meta.dirname,
+  path.resolve(import.meta.dirname, '..'),
+];
+const APP_ROOT =
+  appRootCandidates.find((dir) => fs.existsSync(path.join(dir, 'server', 'migrations'))) || process.cwd();
+
+const DATA_DIR = path.resolve(APP_ROOT, 'data');
+const UPLOADS_DIR = path.resolve(APP_ROOT, 'uploads');
+const MIGRATIONS_DIR = path.resolve(APP_ROOT, 'server', 'migrations');
 const DB_PATH = path.join(DATA_DIR, 'theraya.db');
 const INSTALL_LOCK_PATH = path.join(DATA_DIR, '.install.lock');
 
