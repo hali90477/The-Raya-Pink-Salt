@@ -749,10 +749,10 @@ Requesting calibrated sieve samples prior to placing a bulk container order ensu
     ["social_facebook", "https://facebook.com", "social", 0],
     ["social_youtube", "https://youtube.com", "social", 0],
     ["trusted_partners_json", JSON.stringify([]), "partners", 0],
-    ["smtp_host", "", "smtp", 0],
-    ["smtp_port", "587", "smtp", 0],
-    ["smtp_user", "", "smtp", 0],
-    ["smtp_pass", "", "smtp", 1],
+    ["smtp_host", process.env.SMTP_HOST || "", "smtp", 0],
+    ["smtp_port", process.env.SMTP_PORT || "587", "smtp", 0],
+    ["smtp_user", process.env.SMTP_USER || "", "smtp", 0],
+    ["smtp_pass", process.env.SMTP_PASS || "", "smtp", 1],
     ["smtp_from", process.env.SMTP_FROM || initialAdminEmail, "smtp", 0]
   ];
   for (const [k, v, g, sec] of settingsDefaults) {
