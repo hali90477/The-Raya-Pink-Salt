@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { ArrowRight, Search } from 'lucide-react';
 import { SafeImage } from '../../components/SafeImage';
+import { LoadingScreen } from '../../components/LoadingScreen';
 import { useSite } from '../../context/SiteContext';
 import { fetchWithRetry } from '../../utils/safeFetch';
 import type { BlogPost } from '../../types/raya';
@@ -111,7 +112,11 @@ export const BlogListPage: React.FC = () => {
 
       <section className="max-w-[1200px] mx-auto px-4 sm:px-6 py-12">
         {loading ? (
-          <div className="py-12 text-center text-[#777174]">Loading articles...</div>
+          <LoadingScreen
+            fullScreen={false}
+            minHeight="min-h-[45vh]"
+            label="Loading trade resources & articles..."
+          />
         ) : posts.length === 0 ? (
           <div className="py-16 text-center text-[#777174]">No articles match your current filter.</div>
         ) : (

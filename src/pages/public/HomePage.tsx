@@ -27,6 +27,7 @@ import {
 import { useSite } from '../../context/SiteContext';
 import { SafeImage } from '../../components/SafeImage';
 import { WorldMapReach } from '../../components/WorldMapReach';
+import { LoadingScreen } from '../../components/LoadingScreen';
 import type { PageSection } from '../../types/raya';
 
 function parseJsonSafe<T>(raw: string, fallback: T): T {
@@ -64,11 +65,7 @@ export const HomePage: React.FC = () => {
   const [submittingNews, setSubmittingNews] = useState(false);
 
   if (loading && !data) {
-    return (
-      <div className="max-w-[1200px] mx-auto px-6 py-24 text-center text-[#777174]">
-        Loading THE RAYA catalog...
-      </div>
-    );
+    return <LoadingScreen label="Loading THE RAYA export catalog..." fullScreen />;
   }
 
   const sections = (data?.homeSections || []).filter((s) => s.is_enabled === 1);

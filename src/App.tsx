@@ -3,10 +3,12 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { BrowserRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { SiteLayout } from './components/SiteLayout';
+import { LoadingOverlay } from './components/LoadingOverlay';
+import { LoadingScreen } from './components/LoadingScreen';
 import { FirebaseProvider } from './context/FirebaseContext';
 import { SiteProvider } from './context/SiteContext';
 import { AboutPage } from './pages/public/AboutPage';
@@ -28,9 +30,23 @@ import { InstallWizardPage } from './pages/install/InstallWizardPage';
 
 const ScrollToTop: React.FC = () => {
   const { pathname } = useLocation();
+  const [loadingRoute, setLoadingRoute] = useState(false);
+
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'auto' });
+    setLoadingRoute(true);
+    const timer = setTimeout(() => setLoadingRoute(false), 300);
+    return () => clearTimeout(timer);
   }, [pathname]);
+
+  if (loadingRoute) {
+    return (
+      <div className="fixed inset-0 z-50 bg-[#FAF2F1]">
+        <LoadingScreen fullScreen label="Loading page..." />
+      </div>
+    );
+  }
+
   return null;
 };
 

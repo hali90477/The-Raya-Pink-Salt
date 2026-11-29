@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { ArrowLeft, ArrowRight, Check, Download, FileText, MapPin, Package } from 'lucide-react';
 import { SafeImage } from '../../components/SafeImage';
+import { LoadingScreen } from '../../components/LoadingScreen';
 import { useSite } from '../../context/SiteContext';
 import { downloadProductSpecPdf } from '../../utils/pdfGenerator';
 import { fetchWithRetry } from '../../utils/safeFetch';
@@ -112,8 +113,12 @@ export const ProductDetailPage: React.FC = () => {
 
   if (loading) {
     return (
-      <div className="max-w-[1200px] mx-auto px-4 sm:px-6 py-20 text-center text-[#777174]">
-        Loading product specifications...
+      <div className="max-w-[1200px] mx-auto px-4 sm:px-6 py-12">
+        <LoadingScreen
+          fullScreen={false}
+          minHeight="min-h-[55vh]"
+          label="Loading product specifications..."
+        />
       </div>
     );
   }

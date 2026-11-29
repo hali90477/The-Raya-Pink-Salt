@@ -11,13 +11,18 @@ import {
   X,
 } from 'lucide-react';
 import { OfficialLogo } from './OfficialLogo';
+import { LoadingScreen } from './LoadingScreen';
 import { SupportedLang, useSite } from '../context/SiteContext';
 
 export const SiteLayout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { data, lang, setLang, t } = useSite();
+  const { data, loading, lang, setLang, t } = useSite();
   const location = useLocation();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [openDropdown, setOpenDropdown] = useState<'products' | 'resources' | null>(null);
+
+  if (loading && !data) {
+    return <LoadingScreen fullScreen label="Loading THE RAYA Export Platform..." />;
+  }
 
   const settings = data?.settings || {};
   const announcementEnabled = settings.announcement_enabled !== '0';

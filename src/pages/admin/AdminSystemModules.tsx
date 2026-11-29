@@ -259,6 +259,16 @@ export const AdminSettingsAndSeoPanel: React.FC<{ apiFetch: ApiFetchFn; mode: 's
               <label className="block font-medium mb-1">WhatsApp Number (digits only)</label>
               <input value={settings.whatsapp_number || ''} onChange={(e) => setSettings({ ...settings, whatsapp_number: e.target.value })} placeholder="923223895306" className="w-full px-3 py-2 rounded-lg border border-[#EAD9D6]" />
             </div>
+            <div>
+              <label className="block font-medium mb-1">Company & Sourcing Address</label>
+              <textarea
+                value={settings.business_address || ''}
+                onChange={(e) => setSettings({ ...settings, business_address: e.target.value })}
+                rows={2}
+                placeholder="Plot 14, Export Processing & Logistics Zone, Islamabad / Khewra Salt Range, Pakistan"
+                className="w-full px-3 py-2 rounded-lg border border-[#EAD9D6] text-sm"
+              />
+            </div>
             <label className="flex items-center gap-2 font-medium pt-1">
               <input type="checkbox" checked={settings.maintenance_mode === '1'} onChange={(e) => setSettings({ ...settings, maintenance_mode: e.target.checked ? '1' : '0' })} />
               Enable Public Maintenance Mode

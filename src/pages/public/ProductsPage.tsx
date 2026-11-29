@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { ArrowRight, Package, Search } from 'lucide-react';
 import { SafeImage } from '../../components/SafeImage';
+import { LoadingScreen } from '../../components/LoadingScreen';
 import { useSite } from '../../context/SiteContext';
 import { fetchWithRetry } from '../../utils/safeFetch';
 import type { Product, ProductCategory } from '../../types/raya';
@@ -143,11 +144,11 @@ export const ProductsPage: React.FC = () => {
       {/* Product Grid */}
       <section className="max-w-[1200px] mx-auto px-4 sm:px-6 py-12">
         {loading ? (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-7">
-            {[1, 2, 3].map((n) => (
-              <div key={n} className="h-96 rounded-xl bg-[#FAF2F1]/60 animate-pulse border border-[#EFE3E1]" />
-            ))}
-          </div>
+          <LoadingScreen
+            fullScreen={false}
+            minHeight="min-h-[45vh]"
+            label="Loading salt catalog..."
+          />
         ) : products.length === 0 ? (
           <div className="text-center py-16 bg-[#FAF2F1]/40 rounded-xl border border-[#EFE3E1]">
             <Package className="w-10 h-10 text-[#BD7770] mx-auto mb-3" />
