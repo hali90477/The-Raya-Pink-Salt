@@ -2,8 +2,8 @@
 
 ## 1. Hosting Environment Overview
 - **Supported Hosting Targets**:
-  - **Shared Hosting (Hostinger, Namecheap, Bluehost, SiteGround, cPanel)**: Upload `dist/` + `/php-cpanel/` using **PHP 8.2+** and **MySQL 8.0+ / MariaDB 10.6+**.
-  - **VPS / Cloud (Ubuntu 22.04+, Render, Railway, Cloud Run)**: Run Node.js 22+ (`npm run build && npm run start`) with persistent storage mounted on `/data` and `/uploads`.
+  - **Hostinger Node.js Web App / VPS / Cloud**: Select **Node.js 22+** in hPanel (`Build command`: `npm run build`, `Start command`: `npm start` running `node server.ts`). `.npmrc` (`legacy-peer-deps=true`, `engine-strict=false`) and `engines.node >= 22.0.0` are included so `npm install` succeeds cleanly.
+  - **Hostinger Shared / cPanel Hosting (PHP 8.2+ & MySQL 8.0+ / MariaDB 10.6+)**: Run `npm run build`, then upload the contents of `dist/` + `/php-cpanel/` into `public_html/`.
 - **SSL Requirement**: Enforce HTTPS across all public, `/admin`, and `/install` endpoints.
 
 ## 2. File & Folder Structure

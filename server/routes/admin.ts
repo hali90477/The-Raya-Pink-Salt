@@ -4,7 +4,7 @@ import { Router } from 'express';
 import multer from 'multer';
 import { getDb, getPaths, isInstallLocked, writeInstallLock } from '../db.ts';
 import {
-  AuthedRequest,
+  type AuthedRequest,
   createSession,
   deleteSessionByToken,
   getAuthUserFromToken,

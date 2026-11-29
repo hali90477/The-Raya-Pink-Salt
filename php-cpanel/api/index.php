@@ -101,10 +101,90 @@ if ($uriPath === '/api/public/bootstrap' && $method === 'GET') {
     exit;
 }
 
+// Health Check
+if ($uriPath === '/api/health' && $method === 'GET') {
+    echo json_encode(['ok' => true, 'runtime' => 'php']);
+    exit;
+}
+
+// Public Product Detail
+if (preg_match('#^/api/public/products/([a-zA-Z0-9_-]+)$#', $uriPath, $m) && $method === 'GET') {
+    $stmt = $pdo->prepare('SELECT p.*, c.name AS category_name, c.slug AS category_slug FROM products p LEFT JOIN product_categories c ON c.id = p.category_id WHERE p.slug = ? AND p.is_published = 1 LIMIT 1');
+    $stmt->execute([$m[1]]);
+    $product = $stmt->fetch();
+    if (!$product) {
+        http_response_code(404);
+        echo json_encode(['error' => 'Product not found.']);
+        exit;
+    }
+    $pdo->prepare('UPDATE products SET view_count = view_count + 1 WHERE id = ?')->execute([$product['id']]);
+    $imgs = $pdo->prepare('SELECT * FROM product_images WHERE product_id = ? ORDER BY sort_order ASC');
+    $imgs->execute([$product['id']]);
+    $specs = $pdo->prepare('SELECT * FROM product_specifications WHERE product_id = ? ORDER BY sort_order ASC');
+    $specs->execute([$product['id']]);
+    $docs = $pdo->prepare('SELECT * FROM product_documents WHERE product_id = ? ORDER BY id DESC');
+    $docs->execute([$product['id']]);
+    echo json_encode([
+        'product' => $product,
+        'images' => $imgs->fetchAll(),
+        'specifications' => $specs->fetchAll(),
+        'documents' => $docs->fetchAll(),
+    ]);
+    exit;
+}
+
+// Public Blog Detail
+if (preg_match('#^/api/public/blog/([a-zA-Z0-9_-]+)$#', $uriPath, $m) && $method === 'GET') {
+    $stmt = $pdo->prepare("SELECT b.*, c.name AS category_name FROM blog_posts b LEFT JOIN blog_categories c ON c.id = b.category_id WHERE b.slug = ? AND b.status = 'published' LIMIT 1");
+    $stmt->execute([$m[1]]);
+    $post = $stmt->fetch();
+    if (!$post) {
+        http_response_code(404);
+        echo json_encode(['error' => 'Article not found.']);
+        exit;
+    }
+    echo json_encode(['post' => $post]);
+    exit;
+}
+
+// Public Dynamic CMS Page
+if (preg_match('#^/api/public/pages/([a-zA-Z0-9_-]+)$#', $uriPath, $m) && $method === 'GET') {
+    $stmt = $pdo->prepare("SELECT * FROM page_content WHERE page_slug = ? AND status = 'published' LIMIT 1");
+    $stmt->execute([$m[1]]);
+    $page = $stmt->fetch();
+    if (!$page) {
+        http_response_code(404);
+        echo json_encode(['error' => 'Page not found.']);
+        exit;
+    }
+    echo json_encode(['page' => $page]);
+    exit;
+}
+
+// Public Newsletter Subscription
+if ($uriPath === '/api/public/newsletter' && $method === 'POST') {
+    $email = strtolower(trim((string) ($body['email'] ?? '')));
+    if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+        http_response_code(400);
+        echo json_encode(['error' => 'Please enter a valid email address.']);
+        exit;
+    }
+    $stmt = $pdo->prepare("INSERT INTO newsletter_subscribers (email, name, company, source_page, status) VALUES (?, ?, ?, ?, 'subscribed') ON DUPLICATE KEY UPDATE status = 'subscribed'");
+    $stmt->execute([
+        $email,
+        trim((string) ($body['name'] ?? '')),
+        trim((string) ($body['company'] ?? '')),
+        trim((string) ($body['sourcePage'] ?? $body['source_page'] ?? '/')),
+    ]);
+    http_response_code(201);
+    echo json_encode(['message' => 'Subscribed to THE RAYA trade updates.']);
+    exit;
+}
+
 // Public Quote & Contact Inquiry Submission
 if (($uriPath === '/api/public/quote' || $uriPath === '/api/public/contact') && $method === 'POST') {
-    $fullName = trim((string) ($body['full_name'] ?? ''));
-    $email = trim((string) ($body['business_email'] ?? ''));
+    $fullName = trim((string) ($body['fullName'] ?? $body['full_name'] ?? ''));
+    $email = trim((string) ($body['businessEmail'] ?? $body['business_email'] ?? ''));
     if ($fullName === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
         http_response_code(400);
         echo json_encode(['error' => 'Valid full name and business email are required.']);
@@ -115,17 +195,17 @@ if (($uriPath === '/api/public/quote' || $uriPath === '/api/public/contact') && 
     $stmt->execute([
         $ref,
         $fullName,
-        trim((string) ($body['company_name'] ?? '')),
+        trim((string) ($body['companyName'] ?? $body['company_name'] ?? '')),
         $email,
-        trim((string) ($body['phone_whatsapp'] ?? '')),
+        trim((string) ($body['phoneWhatsapp'] ?? $body['phone_whatsapp'] ?? '')),
         trim((string) ($body['country'] ?? '')),
-        trim((string) ($body['product_name'] ?? '')),
-        trim((string) ($body['product_grade'] ?? '')),
-        trim((string) ($body['quantity_required'] ?? '')),
-        trim((string) ($body['packaging_requirements'] ?? '')),
-        !empty($body['private_label_required']) ? 1 : 0,
-        trim((string) ($body['shipping_destination'] ?? '')),
-        trim((string) ($body['additional_message'] ?? '')),
+        trim((string) ($body['productRequired'] ?? $body['productName'] ?? $body['product_name'] ?? '')),
+        trim((string) ($body['productGrade'] ?? $body['product_grade'] ?? '')),
+        trim((string) ($body['quantityRequired'] ?? $body['quantity_required'] ?? '')),
+        trim((string) ($body['packagingRequirements'] ?? $body['packaging_requirements'] ?? '')),
+        !empty($body['privateLabelRequired'] ?? $body['private_label_required'] ?? false) ? 1 : 0,
+        trim((string) ($body['shippingDestination'] ?? $body['shipping_destination'] ?? '')),
+        trim((string) ($body['additionalMessage'] ?? $body['additional_message'] ?? '')),
         $uriPath === '/api/public/contact' ? 'contact' : 'quote',
     ]);
     http_response_code(201);

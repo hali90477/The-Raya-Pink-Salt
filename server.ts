@@ -2,7 +2,6 @@ import 'dotenv/config';
 import express from 'express';
 import fs from 'node:fs';
 import path from 'node:path';
-import { createServer as createViteServer } from 'vite';
 import { ensureAppDirectories, getDb, getPaths, runMigrations } from './server/db.ts';
 import { seedInitialData } from './server/seed.ts';
 import { publicRouter } from './server/routes/public.ts';
@@ -103,19 +102,26 @@ async function startServer() {
   });
 
   // Vite dev middleware or production static build
-  if (process.env.NODE_ENV !== 'production') {
+  const distDir = path.resolve(process.cwd(), 'dist');
+  const distIndex = path.join(distDir, 'index.html');
+  const entryScript = process.argv[1] || '';
+  const isCompiledServerJs = path.basename(entryScript).endsWith('.js');
+  const useProdStatic =
+    process.env.NODE_ENV === 'production' ||
+    (isCompiledServerJs && fs.existsSync(distIndex));
+
+  if (!useProdStatic) {
+    const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: 'spa',
     });
     app.use(vite.middlewares);
   } else {
-    const distDir = path.resolve(process.cwd(), 'dist');
     app.use(express.static(distDir));
     app.get('*', (_req, res) => {
-      const indexFile = path.join(distDir, 'index.html');
-      if (fs.existsSync(indexFile)) {
-        res.sendFile(indexFile);
+      if (fs.existsSync(distIndex)) {
+        res.sendFile(distIndex);
       } else {
         res.status(500).send('Production build not found. Run npm run build first.');
       }

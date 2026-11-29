@@ -106,8 +106,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_GET['action'])) {
             if (!file_exists($schemaFile)) {
                 throw new RuntimeException('Schema file migrations/001_mysql_schema.sql missing.');
             }
-            $sql = (string) file_get_contents($schemaFile);
-            $pdo->exec($sql);
+            $sqlRaw = (string) file_get_contents($schemaFile);
+            $sqlLines = preg_replace('/^\s*--.*$/m', '', $sqlRaw) ?? $sqlRaw;
+            $statements = array_filter(array_map('trim', explode(";\n", str_replace("\r\n", "\n", $sqlLines))));
+            foreach ($statements as $stmtSql) {
+                if ($stmtSql !== '') {
+                    $pdo->exec($stmtSql);
+                }
+            }
 
             // Seed Roles & Permissions
             $pdo->exec("INSERT IGNORE INTO roles (slug, name, description) VALUES
