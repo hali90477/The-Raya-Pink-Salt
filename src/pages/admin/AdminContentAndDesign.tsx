@@ -11,7 +11,7 @@ import {
   Tablet,
   Trash2,
 } from 'lucide-react';
-import { DEFAULT_DESIGN_TOKENS } from '../../data/defaultSiteData';
+import { DEFAULT_DESIGN_TOKENS } from '../../seed/defaultSiteData';
 import { useFirebase } from '../../context/FirebaseContext';
 import { useSite } from '../../context/SiteContext';
 import {

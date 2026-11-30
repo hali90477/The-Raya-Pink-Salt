@@ -31,7 +31,7 @@ import {
   DEFAULT_PRODUCT_DETAILS,
   DEFAULT_SITE_SETTINGS,
   DEFAULT_TESTIMONIALS,
-} from '../data/defaultSiteData';
+} from '../seed/defaultSiteData';
 import type {
   BlogPost,
   Certification,

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { BLUEPRINT_LIMITS, ID_PATTERN, sanitizeId } from '../firebase';
 import { buildSiteConfigPayload, mapSiteConfigDocToSettings } from './firestoreBackend';
-import { DEFAULT_CATEGORIES, DEFAULT_PRODUCT_DETAILS, DEFAULT_SITE_SETTINGS } from '../data/defaultSiteData';
+import { DEFAULT_CATEGORIES, DEFAULT_PRODUCT_DETAILS, DEFAULT_SITE_SETTINGS } from '../seed/defaultSiteData';
 
 test('sanitizeId guarantees valid Firestore document IDs >= 2 chars matching rules pattern', () => {
   assert.equal(sanitizeId('edible-himalayan-pink-salt'), 'edible-himalayan-pink-salt');
