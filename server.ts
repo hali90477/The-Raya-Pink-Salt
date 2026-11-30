@@ -2,56 +2,63 @@ import 'dotenv/config';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import fs from 'node:fs';
 import path from 'node:path';
-import { checkpointDb, closeDb, ensureAppDirectories, getDb, getPaths, runMigrations } from './server/db.ts';
-import { asyncHandler } from './server/auth.ts';
-import { seedInitialData } from './server/seed.ts';
-import { publicRouter } from './server/routes/public.ts';
-import { installRouter } from './server/routes/install.ts';
-import { adminRouter, authRouter } from './server/routes/admin.ts';
+import firebaseConfig from './firebase-applet-config.json' with { type: 'json' };
+import { DEFAULT_BLOG_POSTS, DEFAULT_PRODUCT_DETAILS } from './src/seed/defaultSiteData.ts';
+
+async function fetchPublishedSlugsFromFirestore(collectionName: string): Promise<string[]> {
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 2000);
+    const url = `https://firestore.googleapis.com/v1/projects/${firebaseConfig.projectId}/databases/${firebaseConfig.firestoreDatabaseId}/documents/${collectionName}?pageSize=100`;
+    const res = await fetch(url, { signal: controller.signal });
+    clearTimeout(timer);
+    if (!res.ok) return [];
+    const json = (await res.json()) as {
+      documents?: Array<{
+        name: string;
+        fields?: {
+          slug?: { stringValue?: string };
+          isPublished?: { booleanValue?: boolean };
+          status?: { stringValue?: string };
+        };
+      }>;
+    };
+    const docs = json.documents || [];
+    return docs
+      .filter((d) => {
+        if (collectionName === 'products') {
+          return d.fields?.isPublished?.booleanValue !== false;
+        }
+        if (collectionName === 'blogPosts') {
+          return d.fields?.status?.stringValue === 'published';
+        }
+        return true;
+      })
+      .map((d) => d.fields?.slug?.stringValue || d.name.split('/').pop() || '')
+      .filter(Boolean);
+  } catch {
+    return [];
+  }
+}
 
 async function startServer() {
-  let startupDbError: string | null = null;
-  let dbDialect: 'mysql' | 'sqlite' | 'unknown' = 'unknown';
-  try {
-    ensureAppDirectories();
-    dbDialect = getDb().dialect;
-    await runMigrations();
-    await seedInitialData();
-    checkpointDb();
-  } catch (err) {
-    startupDbError = err instanceof Error ? err.message : String(err);
-    console.error('[THE RAYA] Startup database error:', startupDbError);
-  }
-
   const app = express();
   const PORT = Number(process.env.PORT) || 3000;
-  const { UPLOADS_DIR } = getPaths();
 
   app.set('trust proxy', 1);
   app.use(express.json({ limit: '5mb' }));
   app.use(express.urlencoded({ extended: true }));
 
-  // Serve uploaded media files with nosniff header
-  app.use(
-    '/uploads',
-    (_req, res, next) => {
-      res.setHeader('X-Content-Type-Options', 'nosniff');
-      next();
-    },
-    express.static(UPLOADS_DIR)
-  );
-
   // Dynamic SEO endpoints
   app.get('/robots.txt', (req, res) => {
-    const baseUrl = process.env.APP_URL || `${req.protocol}://${req.get('host')}`;
+    const baseUrl = (process.env.APP_URL || `${req.protocol}://${req.get('host')}`).replace(/\/$/, '');
     res.type('text/plain').send(
-      `User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /install\nDisallow: /api/\nSitemap: ${baseUrl}/sitemap.xml\n`
+      `User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /api/\nSitemap: ${baseUrl}/sitemap.xml\n`
     );
   });
 
-  app.get('/sitemap.xml', asyncHandler(async (req, res) => {
+  app.get('/sitemap.xml', async (req, res) => {
     const baseUrl = (process.env.APP_URL || `${req.protocol}://${req.get('host')}`).replace(/\/$/, '');
-    const db = getDb();
     const staticPaths = [
       '/',
       '/about',
@@ -69,73 +76,46 @@ async function startServer() {
       '/terms-and-conditions',
       '/cookie-policy',
     ];
-    const products = await db.prepare('SELECT slug, updated_at FROM products WHERE is_published = 1').all<{
-      slug: string;
-      updated_at: string;
-    }>();
-    const posts = await db.prepare("SELECT slug, updated_at FROM blog_posts WHERE status = 'published'").all<{
-      slug: string;
-      updated_at: string;
-    }>();
+
+    const [fsProducts, fsPosts] = await Promise.all([
+      fetchPublishedSlugsFromFirestore('products'),
+      fetchPublishedSlugsFromFirestore('blogPosts'),
+    ]);
+
+    const productSlugs =
+      fsProducts.length > 0 ? fsProducts : DEFAULT_PRODUCT_DETAILS.map((d) => d.product.slug);
+    const blogSlugs =
+      fsPosts.length > 0
+        ? fsPosts
+        : DEFAULT_BLOG_POSTS.filter((p) => p.status === 'published').map((p) => p.slug);
 
     const urls = [
       ...staticPaths.map((p) => `<url><loc>${baseUrl}${p}</loc><changefreq>weekly</changefreq></url>`),
-      ...products.map(
-        (p) =>
-          `<url><loc>${baseUrl}/products/${p.slug}</loc><lastmod>${String(p.updated_at || '').slice(0, 10)}</lastmod></url>`
-      ),
-      ...posts.map(
-        (b) =>
-          `<url><loc>${baseUrl}/resources/${b.slug}</loc><lastmod>${String(b.updated_at || '').slice(0, 10)}</lastmod></url>`
-      ),
+      ...productSlugs.map((slug) => `<url><loc>${baseUrl}/products/${slug}</loc><changefreq>weekly</changefreq></url>`),
+      ...blogSlugs.map((slug) => `<url><loc>${baseUrl}/resources/${slug}</loc><changefreq>monthly</changefreq></url>`),
     ].join('\n  ');
 
     res.type('application/xml').send(
       `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n  ${urls}\n</urlset>`
     );
-  }));
+  });
 
-  // Health check
+  // Health check endpoint for hosting providers
   app.get('/api/health', (_req, res) => {
-    if (startupDbError) {
-      res.status(503).json({ ok: false, dbDialect, nodeVersion: process.version, error: startupDbError });
-      return;
-    }
-    res.json({ ok: true, dbDialect, nodeVersion: process.version });
+    res.json({
+      ok: true,
+      backend: 'firebase',
+      firestoreDatabaseId: firebaseConfig.firestoreDatabaseId,
+      nodeVersion: process.version,
+    });
   });
 
-  app.use('/api', (req, res, next) => {
-    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
-    res.setHeader('Pragma', 'no-cache');
-    res.setHeader('Expires', '0');
-
-    if (req.method !== 'GET' && req.method !== 'HEAD' && req.method !== 'OPTIONS') {
-      res.on('finish', () => {
-        if (res.statusCode < 500) {
-          checkpointDb();
-        }
-      });
-    }
-
-    if (startupDbError && req.path !== '/health') {
-      res.status(503).json({ error: startupDbError });
-      return;
-    }
-    next();
-  });
-
-  // API Routes
-  app.use('/api/public', publicRouter);
-  app.use('/api/install', installRouter);
-  app.use('/api/auth', authRouter);
-  app.use('/api/admin', adminRouter);
-
-  // API 404 handler
+  // Legacy /api/* fallback (all persistence runs directly on Cloud Firestore)
   app.use('/api', (_req, res) => {
-    res.status(404).json({ error: 'API endpoint not found.' });
+    res.status(404).json({ error: 'API endpoint not found. Backend operates on Firebase Cloud Firestore.' });
   });
 
-  // Global error handler (must sit after API routes)
+  // Global error handler
   app.use((err: unknown, req: Request, res: Response, _next: NextFunction) => {
     const message = err instanceof Error ? err.message : 'Internal server error.';
     console.error('[THE RAYA] Request error:', req.method, req.originalUrl, message);
@@ -165,9 +145,18 @@ async function startServer() {
     });
     app.use(vite.middlewares);
   } else {
-    app.use(express.static(distDir));
+    app.use(
+      express.static(distDir, {
+        setHeaders: (res, filePath) => {
+          if (filePath.endsWith('.html')) {
+            res.setHeader('Cache-Control', 'no-cache');
+          }
+        },
+      })
+    );
     app.get('*', (_req, res) => {
       if (fs.existsSync(distIndex)) {
+        res.setHeader('Cache-Control', 'no-cache');
         res.sendFile(distIndex);
       } else {
         res.status(500).send('Production build not found. Run npm run build first.');
@@ -176,17 +165,13 @@ async function startServer() {
   }
 
   const server = app.listen(PORT, '0.0.0.0', () => {
-    console.log(`THE RAYA server listening on http://localhost:${PORT} (DB: ${dbDialect})`);
+    console.log(`THE RAYA server listening on http://localhost:${PORT} (Backend: Firebase Cloud Firestore)`);
   });
 
   const gracefulShutdown = (signal: string) => {
-    console.log(`[THE RAYA] Received ${signal}, flushing database and shutting down...`);
-    server.close(() => {
-      void closeDb().finally(() => process.exit(0));
-    });
-    setTimeout(() => {
-      void closeDb().finally(() => process.exit(0));
-    }, 3000).unref();
+    console.log(`[THE RAYA] Received ${signal}, shutting down...`);
+    server.close(() => process.exit(0));
+    setTimeout(() => process.exit(0), 3000).unref();
   };
 
   process.on('SIGINT', () => gracefulShutdown('SIGINT'));

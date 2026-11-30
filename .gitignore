@@ -1,8 +1,11 @@
 node_modules/
 /build/
+/dist/
+/server.js
 /data/
 /uploads/
 /coverage/
+/.playwright-cli/
 .DS_Store
 *.log
 .env.local
