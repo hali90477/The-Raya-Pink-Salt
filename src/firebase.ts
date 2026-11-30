@@ -11,6 +11,7 @@ export const db = initializeFirestore(
 );
 export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
+googleProvider.setCustomParameters({ prompt: 'select_account' });
 
 export const ROOT_ADMIN_EMAIL = 'rajalihassan59@gmail.com';
 export const ID_PATTERN = /^[a-zA-Z0-9_-]+$/;

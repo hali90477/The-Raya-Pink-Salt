@@ -1,5 +1,12 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
+import {
+  getRedirectResult,
+  onAuthStateChanged,
+  signInWithPopup,
+  signInWithRedirect,
+  signOut,
+  type User,
+} from 'firebase/auth';
 import {
   collection,
   doc,
@@ -88,6 +95,9 @@ export interface InquirySyncInput {
 interface FirebaseContextValue {
   user: User | null;
   authReady: boolean;
+  adminChecking: boolean;
+  authError: string | null;
+  clearAuthError: () => void;
   isRootAdmin: boolean;
   isFirebaseAdmin: boolean;
   myInquiries: CloudInquiry[];
@@ -204,9 +214,37 @@ async function syncSignedInUserProfile(currentUser: User): Promise<void> {
   }
 }
 
+export function formatFirebaseAuthError(err: unknown): string {
+  const code =
+    typeof err === 'object' && err !== null && 'code' in err
+      ? String((err as { code?: unknown }).code || '')
+      : '';
+  const msg = err instanceof Error ? err.message : String(err || '');
+  const host = typeof window !== 'undefined' ? window.location.hostname : 'this domain';
+
+  if (code === 'auth/unauthorized-domain' || msg.includes('auth/unauthorized-domain')) {
+    return `Domain "${host}" is not authorized in Firebase Authentication. Add "${host}" in Firebase Console → Authentication → Settings → Authorized domains, then try again.`;
+  }
+  if (code === 'auth/popup-blocked' || msg.includes('auth/popup-blocked')) {
+    return 'Google sign-in popup was blocked by your browser. Allow popups for this site and tap Sign in with Google again.';
+  }
+  if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+    return 'Google sign-in window was closed before completing login. Please try again.';
+  }
+  if (code === 'auth/operation-not-allowed') {
+    return 'Google Sign-In is disabled in Firebase Console. Enable the Google provider under Authentication → Sign-in method.';
+  }
+  if (code === 'auth/network-request-failed') {
+    return 'Network error while connecting to Google Sign-In. Check your internet connection and retry.';
+  }
+  return msg || 'Google sign-in failed. Please try again.';
+}
+
 export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
+  const [adminChecking, setAdminChecking] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
   const [isFirebaseAdmin, setIsFirebaseAdmin] = useState(false);
   const [myInquiries, setMyInquiries] = useState<CloudInquiry[]>([]);
   const [myQuotations, setMyQuotations] = useState<CloudQuotation[]>([]);
@@ -216,39 +254,53 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   );
 
   useEffect(() => {
+    void getRedirectResult(auth).catch((err) => {
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code?: unknown }).code || '')
+          : '';
+      if (code && code !== 'auth/no-auth-event') {
+        setAuthError(formatFirebaseAuthError(err));
+      }
+    });
+
     const unsub = onAuthStateChanged(auth, async (nextUser) => {
       setUser(nextUser);
-      setAuthReady(true);
 
       if (nextUser && nextUser.emailVerified) {
-        try {
-          await syncSignedInUserProfile(nextUser);
-        } catch (err) {
-          console.error('Profile sync warning:', err);
-        }
+        const rootMatch = nextUser.email?.toLowerCase() === ROOT_ADMIN_EMAIL.toLowerCase();
 
-        let adminAuthorized = false;
-        if (nextUser.email?.toLowerCase() === ROOT_ADMIN_EMAIL.toLowerCase()) {
-          adminAuthorized = true;
+        if (rootMatch) {
+          setIsFirebaseAdmin(true);
+          setAdminChecking(false);
+          setAuthReady(true);
         } else {
+          setAdminChecking(true);
+          setAuthReady(true);
           try {
             const adminSnap = await getDoc(doc(db, 'admins', sanitizeId(nextUser.uid)));
-            adminAuthorized = adminSnap.exists();
+            setIsFirebaseAdmin(adminSnap.exists());
           } catch {
-            adminAuthorized = false;
+            setIsFirebaseAdmin(false);
+          } finally {
+            setAdminChecking(false);
           }
         }
-        setIsFirebaseAdmin(adminAuthorized);
 
-        if (adminAuthorized) {
-          try {
-            await seedAllDefaultsToFirestore(false);
-          } catch (seedErr) {
+        // Non-blocking profile sync & initial seed so login never stalls
+        void syncSignedInUserProfile(nextUser).catch((err) => {
+          console.error('Profile sync warning:', err);
+        });
+
+        if (rootMatch) {
+          void seedAllDefaultsToFirestore(false).catch((seedErr) => {
             console.error('Initial Firestore seed warning:', seedErr);
-          }
+          });
         }
       } else {
         setIsFirebaseAdmin(false);
+        setAdminChecking(false);
+        setAuthReady(true);
         setMyInquiries([]);
         setMyQuotations([]);
       }
@@ -301,12 +353,31 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     };
   }, [authReady, user]);
 
+  const clearAuthError = useCallback(() => setAuthError(null), []);
+
   const signInWithGoogle = useCallback(async () => {
-    const cred = await signInWithPopup(auth, googleProvider);
-    return cred.user;
+    setAuthError(null);
+    try {
+      const cred = await signInWithPopup(auth, googleProvider);
+      return cred.user;
+    } catch (err) {
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code?: unknown }).code || '')
+          : '';
+      const isTopLevelWindow = typeof window !== 'undefined' && window.self === window.top;
+      if (code === 'auth/popup-blocked' && isTopLevelWindow) {
+        await signInWithRedirect(auth, googleProvider);
+        return null;
+      }
+      const friendly = formatFirebaseAuthError(err);
+      setAuthError(friendly);
+      throw new Error(friendly);
+    }
   }, []);
 
   const signOutFirebase = useCallback(async () => {
+    setAuthError(null);
     await signOut(auth);
   }, []);
 
@@ -584,6 +655,9 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       value={{
         user,
         authReady,
+        adminChecking,
+        authError,
+        clearAuthError,
         isRootAdmin,
         isFirebaseAdmin,
         myInquiries,

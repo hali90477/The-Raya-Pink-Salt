@@ -6,12 +6,23 @@ import { useFirebase } from '../../context/FirebaseContext';
 import { ROOT_ADMIN_EMAIL } from '../../firebase';
 
 export const AdminAuthScreen: React.FC = () => {
-  const { user, authReady, isFirebaseAdmin, signInWithGoogle, signOutFirebase } = useFirebase();
+  const {
+    user,
+    authReady,
+    adminChecking,
+    authError,
+    clearAuthError,
+    isFirebaseAdmin,
+    isRootAdmin,
+    signInWithGoogle,
+    signOutFirebase,
+  } = useFirebase();
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
   const handleGoogleSignIn = async () => {
     setError(null);
+    clearAuthError();
     setSubmitting(true);
     try {
       await signInWithGoogle();
@@ -24,6 +35,7 @@ export const AdminAuthScreen: React.FC = () => {
 
   const handleSwitchAccount = async () => {
     setError(null);
+    clearAuthError();
     setSubmitting(true);
     try {
       await signOutFirebase();
@@ -34,6 +46,8 @@ export const AdminAuthScreen: React.FC = () => {
       setSubmitting(false);
     }
   };
+
+  const displayedError = error || authError;
 
   return (
     <div className="min-h-screen bg-[#FAF2F1] flex items-center justify-center p-4 sm:p-6">
@@ -51,13 +65,17 @@ export const AdminAuthScreen: React.FC = () => {
           </p>
         </div>
 
-        {error && (
+        {displayedError && (
           <div role="alert" className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 text-xs">
-            {error}
+            {displayedError}
           </div>
         )}
 
-        {user && !isFirebaseAdmin ? (
+        {adminChecking ? (
+          <div className="py-6 text-center text-xs text-[#777174]">
+            Verifying administrator permissions...
+          </div>
+        ) : user && !isFirebaseAdmin && !isRootAdmin ? (
           <div className="space-y-4">
             <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 space-y-2">
               <div className="flex items-center gap-2 font-semibold">

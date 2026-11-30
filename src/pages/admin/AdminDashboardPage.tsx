@@ -95,7 +95,7 @@ const ADMIN_TABS: NavTabDef[] = [
 ];
 
 export const AdminDashboardPage: React.FC = () => {
-  const { user, authReady, isFirebaseAdmin, isRootAdmin, signOutFirebase } = useFirebase();
+  const { user, authReady, adminChecking, isFirebaseAdmin, isRootAdmin, signOutFirebase } = useFirebase();
   const [activeTab, setActiveTab] = useState<AdminTabId>('overview');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [prefillInquiry, setPrefillInquiry] = useState<CloudInquiry | null>(null);
@@ -104,7 +104,7 @@ export const AdminDashboardPage: React.FC = () => {
     document.title = 'Admin Dashboard | THE RAYA';
   }, []);
 
-  if (!authReady) {
+  if (!authReady || adminChecking) {
     return (
       <div className="min-h-screen bg-[#FAF2F1] flex items-center justify-center text-sm text-[#777174]">
         Checking Firebase Admin session...
@@ -112,7 +112,7 @@ export const AdminDashboardPage: React.FC = () => {
     );
   }
 
-  if (!user || !isFirebaseAdmin) {
+  if (!user || (!isFirebaseAdmin && !isRootAdmin)) {
     return <AdminAuthScreen />;
   }
 
