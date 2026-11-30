@@ -26,7 +26,6 @@ import { QualityPage } from './pages/public/QualityPage';
 import { QuotePage } from './pages/public/QuotePage';
 import { WhyPinkSaltPage } from './pages/public/WhyPinkSaltPage';
 import { AdminDashboardPage } from './pages/admin/AdminDashboardPage';
-import { InstallWizardPage } from './pages/install/InstallWizardPage';
 
 const ScrollToTop: React.FC = () => {
   const { pathname } = useLocation();
@@ -84,7 +83,6 @@ export default function App() {
             <ScrollToTop />
             <Routes>
               <Route path="/admin/*" element={<AdminDashboardPage />} />
-              <Route path="/install" element={<InstallWizardPage />} />
               <Route path="/*" element={<PublicRoutes />} />
             </Routes>
           </BrowserRouter>

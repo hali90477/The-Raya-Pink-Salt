@@ -342,7 +342,7 @@ export const AdminSettingsAndSeoPanel: React.FC<{ mode: 'settings' | 'seo' }> = 
                 value={settings.business_address || ''}
                 onChange={(e) => setSettings({ ...settings, business_address: e.target.value })}
                 rows={3}
-                placeholder="Plot 14, Export Processing & Logistics Zone, Islamabad / Khewra Salt Range, Pakistan"
+                placeholder="90 A-Waseem St, Nazir Garden Sociaty, Lahore, Pakistan"
                 className="w-full px-3 py-2 rounded-lg border border-[#EAD9D6] text-sm"
               />
             </div>

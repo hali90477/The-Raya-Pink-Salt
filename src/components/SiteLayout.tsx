@@ -403,7 +403,7 @@ export const SiteLayout: React.FC<{ children: React.ReactNode }> = ({ children }
                 </div>
                 <div className="flex items-start gap-2">
                   <MapPin className="w-3.5 h-3.5 text-[#BD7770] shrink-0 mt-0.5" />
-                  <span>{settings.business_address || 'Islamabad / Khewra Salt Range, Pakistan'}</span>
+                  <span>{settings.business_address || '90 A-Waseem St, Nazir Garden Sociaty, Lahore, Pakistan'}</span>
                 </div>
               </div>
             </div>
@@ -416,7 +416,6 @@ export const SiteLayout: React.FC<{ children: React.ReactNode }> = ({ children }
               <Link to="/terms-and-conditions" className="hover:text-[#6E202A]">Terms & Conditions</Link>
               <Link to="/shipping-delivery" className="hover:text-[#6E202A]">Shipping & Delivery</Link>
               <Link to="/cookie-policy" className="hover:text-[#6E202A]">Cookie Policy</Link>
-              <Link to="/install" className="hover:text-[#6E202A]">Setup Wizard</Link>
             </div>
           </div>
         </div>

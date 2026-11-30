@@ -136,7 +136,7 @@ export const ContactPage: React.FC = () => {
                   <div>
                     <div className="text-xs text-[#777174]">Office & Sourcing Region</div>
                     <div className="font-medium text-[#292426]">
-                      {settings.business_address || 'Islamabad & Khewra Salt Range, Punjab, Pakistan'}
+                      {settings.business_address || '90 A-Waseem St, Nazir Garden Sociaty, Lahore, Pakistan'}
                     </div>
                   </div>
                 </div>
