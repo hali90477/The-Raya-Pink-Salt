@@ -3,9 +3,10 @@ import { Link, useParams } from 'react-router-dom';
 import { ArrowLeft, ArrowRight, Check, Download, FileText, MapPin, Package } from 'lucide-react';
 import { SafeImage } from '../../components/SafeImage';
 import { LoadingScreen } from '../../components/LoadingScreen';
+import { useFirebase } from '../../context/FirebaseContext';
 import { useSite } from '../../context/SiteContext';
+import { fetchProductDetailFromFirestore } from '../../services/firestoreBackend';
 import { downloadProductSpecPdf } from '../../utils/pdfGenerator';
-import { fetchWithRetry } from '../../utils/safeFetch';
 import type { Product } from '../../types/raya';
 
 interface SpecRow {
@@ -40,6 +41,7 @@ function parseArray(raw: string): string[] {
 export const ProductDetailPage: React.FC = () => {
   const { slug } = useParams<{ slug: string }>();
   const { data } = useSite();
+  const { isRootAdmin } = useFirebase();
   const [product, setProduct] = useState<Product | null>(null);
   const [images, setImages] = useState<ImageRow[]>([]);
   const [specs, setSpecs] = useState<SpecRow[]>([]);
@@ -50,65 +52,65 @@ export const ProductDetailPage: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
 
-  const loadProduct = useCallback(
-    async (signal?: AbortSignal) => {
-      if (!slug) {
-        setNotFound(true);
-        setLoading(false);
-        return;
-      }
-      setLoading(true);
-      setNotFound(false);
-      try {
-        const res = await fetchWithRetry(`/api/public/products/${encodeURIComponent(slug)}`, { signal });
-        if (signal?.aborted) return;
-        if (res.status === 404) {
+  const loadProduct = useCallback(async () => {
+    if (!slug) {
+      setNotFound(true);
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
+    setNotFound(false);
+    try {
+      const result = await fetchProductDetailFromFirestore(slug, isRootAdmin);
+      if (!result.product) {
+        const fallback = data?.products?.find((p) => p.slug === slug);
+        if (!fallback) {
           setNotFound(true);
-          setLoading(false);
           return;
         }
-        if (!res.ok) {
-          throw new Error(`HTTP ${res.status}`);
-        }
-        const json = await res.json();
-        if (signal?.aborted) return;
-        setProduct(json.product);
-        setImages(json.images || []);
-        setSpecs(json.specifications || []);
-        setDocuments(json.documents || []);
-        setRelated(json.related || []);
-        setActiveImage(json.product?.primary_image || json.images?.[0]?.image_url || '');
-        const grades = parseArray(json.product?.grades_json || '[]');
+        setProduct(fallback);
+        setImages(fallback.primary_image ? [{ id: 1, image_url: fallback.primary_image, alt_text: fallback.name }] : []);
+        setSpecs([]);
+        setDocuments([]);
+        setRelated((data?.products || []).filter((p) => p.slug !== slug).slice(0, 3));
+        setActiveImage(fallback.primary_image || '');
+        const grades = parseArray(fallback.grades_json || '[]');
         setSelectedGrade(grades[0] || '');
-        if (json.product?.seo_title) document.title = json.product.seo_title;
-      } catch (err) {
-        if (err instanceof DOMException && err.name === 'AbortError') return;
-        // Fallback to bootstrapped catalog product if network temporarily fails
-        const fallback = data?.products?.find((p) => p.slug === slug);
-        if (fallback) {
-          setProduct(fallback);
-          setActiveImage(fallback.primary_image || '');
-          const grades = parseArray(fallback.grades_json || '[]');
-          setSelectedGrade(grades[0] || '');
-          setRelated((data?.products || []).filter((p) => p.slug !== slug).slice(0, 3));
-        } else {
-          setNotFound(true);
-        }
-      } finally {
-        if (!signal?.aborted) {
-          setLoading(false);
-        }
+        if (fallback.seo_title) document.title = fallback.seo_title;
+        return;
       }
-    },
-    [slug, data?.products]
-  );
+
+      const prod = result.product;
+      setProduct(prod);
+      const gal = (prod.gallery || []).map((url, idx) => ({
+        id: idx + 1,
+        image_url: url,
+        alt_text: `${prod.name} view ${idx + 1}`,
+      }));
+      setImages(gal);
+      setSpecs(
+        (prod.specifications || []).map((s, idx) => ({
+          id: idx + 1,
+          spec_key: s.spec_key,
+          spec_value: s.spec_value,
+          unit: s.unit,
+        }))
+      );
+      setDocuments([]);
+      setRelated(result.related);
+      setActiveImage(prod.primary_image || gal[0]?.image_url || '');
+      const grades = parseArray(prod.grades_json || '[]');
+      setSelectedGrade(grades[0] || '');
+      if (prod.seo_title) document.title = prod.seo_title;
+    } catch {
+      setNotFound(true);
+    } finally {
+      setLoading(false);
+    }
+  }, [slug, isRootAdmin, data?.products]);
 
   useEffect(() => {
-    const controller = new AbortController();
-    void loadProduct(controller.signal);
-    return () => {
-      controller.abort();
-    };
+    void loadProduct();
   }, [loadProduct]);
 
   if (loading) {

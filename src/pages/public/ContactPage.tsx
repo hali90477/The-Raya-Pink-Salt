@@ -1,9 +1,11 @@
 import React, { useState } from 'react';
 import { CheckCircle2, Mail, MapPin, MessageCircle, Phone } from 'lucide-react';
+import { useFirebase } from '../../context/FirebaseContext';
 import { useSite } from '../../context/SiteContext';
 
 export const ContactPage: React.FC = () => {
   const { data } = useSite();
+  const { user, signInWithGoogle, saveInquiryToFirestore } = useFirebase();
   const settings = data?.settings || {};
 
   const [form, setForm] = useState({
@@ -23,24 +25,54 @@ export const ContactPage: React.FC = () => {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (form.websiteHoneypot.trim()) {
+      setDoneRef(`CNT-${Date.now().toString().slice(-6)}`);
+      return;
+    }
+
+    const fieldErrors: Record<string, string> = {};
+    if (form.fullName.trim().length < 2) fieldErrors.fullName = 'Please enter your full name.';
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) {
+      fieldErrors.email = 'Please enter a valid email address.';
+    }
+    if (form.message.trim().length < 5) fieldErrors.message = 'Please enter a brief inquiry message.';
+    if (Object.keys(fieldErrors).length > 0) {
+      setErrors(fieldErrors);
+      setServerError('Please review the highlighted fields.');
+      return;
+    }
+
     setSubmitting(true);
     setErrors({});
     setServerError(null);
     try {
-      const res = await fetch('/api/public/contact', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(form),
-      });
-      const json = await res.json();
-      if (!res.ok) {
-        setErrors(json.errors || {});
-        setServerError(json.error || 'Please review your message details.');
-      } else {
-        setDoneRef(json.referenceCode);
+      let activeUser = user;
+      if (!activeUser || !activeUser.emailVerified) {
+        activeUser = await signInWithGoogle();
       }
-    } catch {
-      setServerError('Network error. Please try again.');
+      if (!activeUser || !activeUser.emailVerified) {
+        setServerError('Google sign-in is required to log your message into THE RAYA Firebase CRM.');
+        return;
+      }
+
+      const refCode = `CNT-${Date.now().toString().slice(-6)}`;
+      await saveInquiryToFirestore(
+        {
+          referenceCode: refCode,
+          fullName: form.fullName,
+          companyName: form.companyName,
+          businessEmail: form.email,
+          phoneWhatsapp: form.phone,
+          country: form.country || 'International',
+          productName: `General Inquiry — ${form.category}`,
+          quantityRequired: 'General Trade Message',
+          additionalMessage: form.message,
+        },
+        activeUser
+      );
+      setDoneRef(refCode);
+    } catch (err) {
+      setServerError(err instanceof Error ? err.message : 'Unable to send message to Firebase CRM.');
     } finally {
       setSubmitting(false);
     }

@@ -2,18 +2,18 @@ import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ChevronDown, Gem, ArrowRight } from 'lucide-react';
 import { SafeImage } from '../../components/SafeImage';
+import { fetchCmsPageFromFirestore } from '../../services/firestoreBackend';
 
 export const WhyPinkSaltPage: React.FC = () => {
   const [cms, setCms] = useState<Record<string, any>>({});
   const [openFaq, setOpenFaq] = useState<number | null>(0);
 
   useEffect(() => {
-    fetch('/api/public/pages/why-pink-salt')
-      .then((r) => r.json())
-      .then((json) => {
-        if (json.page?.content_json) {
-          setCms(JSON.parse(json.page.content_json));
-          if (json.page.seo_title) document.title = json.page.seo_title;
+    fetchCmsPageFromFirestore('why-pink-salt')
+      .then((page) => {
+        if (page) {
+          setCms(page.content || {});
+          if (page.seo_title) document.title = page.seo_title;
         }
       })
       .catch(() => {});

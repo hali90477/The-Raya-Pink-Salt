@@ -9,7 +9,7 @@ service cloud.firestore {
     }
 
     // =====================================
-    // Primitive Helpers (Phase 3)
+    // Primitive Helpers
     // =====================================
     function isValidId(id) {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
@@ -45,14 +45,27 @@ service cloud.firestore {
       return isVerified() && request.auth.uid == userId;
     }
 
+    function isStringList(arr, maxLen, maxItemLen) {
+      return arr is list
+        && arr.size() <= maxLen
+        && (arr.size() == 0 || (arr[0] is string && arr[0].size() <= maxItemLen));
+    }
+
+    function isMapList(arr, maxLen) {
+      return arr is list
+        && arr.size() <= maxLen
+        && (arr.size() == 0 || arr[0] is map);
+    }
+
     // =====================================
-    // Validation Blueprints (Phase 2 & 4)
+    // Validation Blueprints
     // =====================================
     function isValidAdminMember(data) {
       return data.keys().hasAll(['uid', 'email', 'role', 'createdAt'])
-        && data.keys().hasOnly(['uid', 'email', 'role', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'email', 'fullName', 'role', 'createdAt'])
         && isValidId(data.uid)
         && data.email is string && data.email.size() >= 5 && data.email.size() <= 160
+        && (!('fullName' in data) || (data.fullName is string && data.fullName.size() <= 120))
         && data.role in ['super_admin', 'sales_manager', 'content_editor']
         && data.createdAt is timestamp;
     }
@@ -79,18 +92,46 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidCategory(data) {
+      return data.keys().hasAll(['slug', 'name', 'isActive', 'updatedAt'])
+        && data.keys().hasOnly(['slug', 'name', 'description', 'imageUrl', 'sortOrder', 'isActive', 'updatedAt'])
+        && isValidId(data.slug)
+        && data.slug.size() >= 2
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 120
+        && (!('description' in data) || (data.description is string && data.description.size() <= 500))
+        && (!('imageUrl' in data) || (data.imageUrl is string && data.imageUrl.size() <= 400))
+        && (!('sortOrder' in data) || data.sortOrder is int)
+        && data.isActive is bool
+        && data.updatedAt is timestamp;
+    }
+
     function isValidProduct(data) {
       return data.keys().hasAll(['slug', 'name', 'isPublished', 'updatedAt'])
-        && data.keys().hasOnly(['slug', 'name', 'categorySlug', 'shortDescription', 'moq', 'origin', 'primaryImage', 'isPublished', 'sortOrder', 'updatedAt'])
+        && data.keys().hasOnly([
+          'slug', 'name', 'categorySlug', 'categoryName', 'shortDescription', 'fullDescription',
+          'moq', 'origin', 'primaryImage', 'gallery', 'grades', 'packagingOptions',
+          'applications', 'specifications', 'seoTitle', 'seoDescription',
+          'isPublished', 'featured', 'sortOrder', 'updatedAt'
+        ])
         && isValidId(data.slug)
         && data.slug.size() >= 2
         && data.name is string && data.name.size() >= 2 && data.name.size() <= 160
         && (!('categorySlug' in data) || (data.categorySlug is string && data.categorySlug.size() <= 80))
-        && (!('shortDescription' in data) || (data.shortDescription is string && data.shortDescription.size() <= 500))
+        && (!('categoryName' in data) || (data.categoryName is string && data.categoryName.size() <= 120))
+        && (!('shortDescription' in data) || (data.shortDescription is string && data.shortDescription.size() <= 600))
+        && (!('fullDescription' in data) || (data.fullDescription is string && data.fullDescription.size() <= 5000))
         && (!('moq' in data) || (data.moq is string && data.moq.size() <= 120))
         && (!('origin' in data) || (data.origin is string && data.origin.size() <= 160))
-        && (!('primaryImage' in data) || (data.primaryImage is string && data.primaryImage.size() <= 300))
+        && (!('primaryImage' in data) || (data.primaryImage is string && data.primaryImage.size() <= 400))
+        && (!('gallery' in data) || isStringList(data.gallery, 15, 400))
+        && (!('grades' in data) || isStringList(data.grades, 25, 160))
+        && (!('packagingOptions' in data) || isStringList(data.packagingOptions, 25, 200))
+        && (!('applications' in data) || isStringList(data.applications, 25, 160))
+        && (!('specifications' in data) || isMapList(data.specifications, 30))
+        && (!('seoTitle' in data) || (data.seoTitle is string && data.seoTitle.size() <= 160))
+        && (!('seoDescription' in data) || (data.seoDescription is string && data.seoDescription.size() <= 400))
         && data.isPublished is bool
+        && (!('featured' in data) || data.featured is bool)
         && (!('sortOrder' in data) || data.sortOrder is int)
         && data.updatedAt is timestamp;
     }
@@ -134,7 +175,8 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'quoteNumber', 'buyerUid', 'buyerName', 'buyerCompany', 'buyerEmail',
-          'currency', 'incoterms', 'totalAmount', 'status', 'createdAt', 'updatedAt'
+          'currency', 'incoterms', 'totalAmount', 'items', 'notes', 'validUntil',
+          'status', 'createdAt', 'updatedAt'
         ])
         && data.quoteNumber is string && data.quoteNumber.size() >= 5 && data.quoteNumber.size() <= 64
         && data.quoteNumber.matches('^[a-zA-Z0-9_\\-]+$')
@@ -145,6 +187,9 @@ service cloud.firestore {
         && data.currency is string && data.currency.size() >= 3 && data.currency.size() <= 10
         && (!('incoterms' in data) || (data.incoterms is string && data.incoterms.size() <= 80))
         && data.totalAmount is number && data.totalAmount >= 0
+        && (!('items' in data) || isMapList(data.items, 20))
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 1000))
+        && (!('validUntil' in data) || (data.validUntil is string && data.validUntil.size() <= 40))
         && data.status in ['Draft', 'Sent', 'Revised', 'Accepted', 'Expired']
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -152,24 +197,197 @@ service cloud.firestore {
 
     function isValidBlogPost(data) {
       return data.keys().hasAll(['slug', 'title', 'status', 'updatedAt'])
-        && data.keys().hasOnly(['slug', 'title', 'excerpt', 'authorName', 'status', 'updatedAt'])
+        && data.keys().hasOnly([
+          'slug', 'title', 'excerpt', 'content', 'featuredImage', 'authorName',
+          'categoryName', 'categorySlug', 'seoTitle', 'seoDescription',
+          'status', 'publishedAt', 'updatedAt'
+        ])
         && isValidId(data.slug)
         && data.slug.size() >= 2
         && data.title is string && data.title.size() >= 2 && data.title.size() <= 200
         && (!('excerpt' in data) || (data.excerpt is string && data.excerpt.size() <= 600))
+        && (!('content' in data) || (data.content is string && data.content.size() <= 20000))
+        && (!('featuredImage' in data) || (data.featuredImage is string && data.featuredImage.size() <= 400))
         && (!('authorName' in data) || (data.authorName is string && data.authorName.size() <= 100))
+        && (!('categoryName' in data) || (data.categoryName is string && data.categoryName.size() <= 100))
+        && (!('categorySlug' in data) || (data.categorySlug is string && data.categorySlug.size() <= 80))
+        && (!('seoTitle' in data) || (data.seoTitle is string && data.seoTitle.size() <= 160))
+        && (!('seoDescription' in data) || (data.seoDescription is string && data.seoDescription.size() <= 400))
         && data.status in ['draft', 'published', 'scheduled']
+        && (!('publishedAt' in data) || (data.publishedAt is string && data.publishedAt.size() <= 40))
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCertification(data) {
+      return data.keys().hasAll(['slug', 'title', 'isPublished', 'updatedAt'])
+        && data.keys().hasOnly([
+          'slug', 'title', 'issuingOrganization', 'certificateNumber',
+          'issueDate', 'expiryDate', 'fileUrl', 'docType',
+          'isVerified', 'isPublished', 'updatedAt'
+        ])
+        && isValidId(data.slug)
+        && data.slug.size() >= 2
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 160
+        && (!('issuingOrganization' in data) || (data.issuingOrganization is string && data.issuingOrganization.size() <= 160))
+        && (!('certificateNumber' in data) || (data.certificateNumber is string && data.certificateNumber.size() <= 100))
+        && (!('issueDate' in data) || (data.issueDate is string && data.issueDate.size() <= 40))
+        && (!('expiryDate' in data) || (data.expiryDate is string && data.expiryDate.size() <= 40))
+        && (!('fileUrl' in data) || (data.fileUrl is string && data.fileUrl.size() <= 400))
+        && (!('docType' in data) || (data.docType is string && data.docType.size() <= 60))
+        && (!('isVerified' in data) || data.isVerified is bool)
+        && data.isPublished is bool
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTestimonial(data) {
+      return data.keys().hasAll(['slug', 'customerName', 'quoteText', 'isPublished', 'updatedAt'])
+        && data.keys().hasOnly([
+          'slug', 'customerName', 'companyName', 'country',
+          'quoteText', 'rating', 'isSample', 'isPublished', 'sortOrder', 'updatedAt'
+        ])
+        && isValidId(data.slug)
+        && data.slug.size() >= 2
+        && data.customerName is string && data.customerName.size() >= 2 && data.customerName.size() <= 120
+        && (!('companyName' in data) || (data.companyName is string && data.companyName.size() <= 140))
+        && (!('country' in data) || (data.country is string && data.country.size() <= 100))
+        && data.quoteText is string && data.quoteText.size() >= 5 && data.quoteText.size() <= 1000
+        && (!('rating' in data) || (data.rating is int && data.rating >= 1 && data.rating <= 5))
+        && (!('isSample' in data) || data.isSample is bool)
+        && data.isPublished is bool
+        && (!('sortOrder' in data) || data.sortOrder is int)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidExportDestination(data) {
+      return data.keys().hasAll(['slug', 'countryName', 'countryCode', 'isActive', 'updatedAt'])
+        && data.keys().hasOnly([
+          'slug', 'countryName', 'countryCode', 'region', 'shippingMethods',
+          'transitTimeDays', 'minOrderVolume', 'notes', 'mapX', 'mapY', 'isActive', 'updatedAt'
+        ])
+        && isValidId(data.slug)
+        && data.slug.size() >= 2
+        && data.countryName is string && data.countryName.size() >= 2 && data.countryName.size() <= 120
+        && data.countryCode is string && data.countryCode.size() >= 2 && data.countryCode.size() <= 10
+        && (!('region' in data) || (data.region is string && data.region.size() <= 80))
+        && (!('shippingMethods' in data) || (data.shippingMethods is string && data.shippingMethods.size() <= 160))
+        && (!('transitTimeDays' in data) || (data.transitTimeDays is string && data.transitTimeDays.size() <= 60))
+        && (!('minOrderVolume' in data) || (data.minOrderVolume is string && data.minOrderVolume.size() <= 100))
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 400))
+        && (!('mapX' in data) || data.mapX is number)
+        && (!('mapY' in data) || data.mapY is number)
+        && data.isActive is bool
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPackagingOption(data) {
+      return data.keys().hasAll(['slug', 'name', 'isActive', 'updatedAt'])
+        && data.keys().hasOnly([
+          'slug', 'name', 'categoryType', 'sizesAvailable', 'material',
+          'privateLabelSupported', 'moq', 'description', 'imageUrl', 'isActive', 'updatedAt'
+        ])
+        && isValidId(data.slug)
+        && data.slug.size() >= 2
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 140
+        && (!('categoryType' in data) || (data.categoryType is string && data.categoryType.size() <= 80))
+        && (!('sizesAvailable' in data) || (data.sizesAvailable is string && data.sizesAvailable.size() <= 200))
+        && (!('material' in data) || (data.material is string && data.material.size() <= 160))
+        && (!('privateLabelSupported' in data) || data.privateLabelSupported is bool)
+        && (!('moq' in data) || (data.moq is string && data.moq.size() <= 120))
+        && (!('description' in data) || (data.description is string && data.description.size() <= 500))
+        && (!('imageUrl' in data) || (data.imageUrl is string && data.imageUrl.size() <= 400))
+        && data.isActive is bool
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCmsPage(data) {
+      return data.keys().hasAll(['slug', 'pageTitle', 'content', 'isPublic', 'updatedAt'])
+        && data.keys().hasOnly(['slug', 'pageTitle', 'seoTitle', 'seoDescription', 'content', 'isPublic', 'updatedAt'])
+        && isValidId(data.slug)
+        && data.slug.size() >= 2
+        && data.pageTitle is string && data.pageTitle.size() >= 1 && data.pageTitle.size() <= 200
+        && (!('seoTitle' in data) || (data.seoTitle is string && data.seoTitle.size() <= 160))
+        && (!('seoDescription' in data) || (data.seoDescription is string && data.seoDescription.size() <= 400))
+        && data.content is map && data.content.keys().size() <= 30
+        && data.isPublic is bool
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPageSection(data) {
+      return data.keys().hasAll(['sectionKey', 'isEnabled', 'sortOrder', 'updatedAt'])
+        && data.keys().hasOnly([
+          'sectionKey', 'pageSlug', 'sectionType', 'title', 'subtitle',
+          'content', 'layoutVariant', 'sortOrder', 'isEnabled', 'updatedAt'
+        ])
+        && isValidId(data.sectionKey)
+        && data.sectionKey.size() >= 2
+        && (!('pageSlug' in data) || (data.pageSlug is string && data.pageSlug.size() <= 80))
+        && (!('sectionType' in data) || (data.sectionType is string && data.sectionType.size() <= 80))
+        && (!('title' in data) || (data.title is string && data.title.size() <= 200))
+        && (!('subtitle' in data) || (data.subtitle is string && data.subtitle.size() <= 500))
+        && (!('content' in data) || (data.content is map && data.content.keys().size() <= 30))
+        && (!('layoutVariant' in data) || (data.layoutVariant is string && data.layoutVariant.size() <= 60))
+        && data.sortOrder is int
+        && data.isEnabled is bool
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDesignSettings(data) {
+      return data.keys().hasAll(['primaryColor', 'updatedAt'])
+        && data.keys().hasOnly([
+          'primaryColor', 'secondaryColor', 'accentPink', 'blushSurface', 'canvasBg',
+          'textCharcoal', 'mutedText', 'headingFont', 'bodyFont', 'headingScale',
+          'sectionSpacing', 'containerWidth', 'buttonRadius', 'cardBorderStyle', 'updatedAt'
+        ])
+        && data.primaryColor is string && data.primaryColor.size() >= 3 && data.primaryColor.size() <= 30
+        && (!('secondaryColor' in data) || (data.secondaryColor is string && data.secondaryColor.size() <= 30))
+        && (!('accentPink' in data) || (data.accentPink is string && data.accentPink.size() <= 30))
+        && (!('blushSurface' in data) || (data.blushSurface is string && data.blushSurface.size() <= 30))
+        && (!('canvasBg' in data) || (data.canvasBg is string && data.canvasBg.size() <= 30))
+        && (!('textCharcoal' in data) || (data.textCharcoal is string && data.textCharcoal.size() <= 30))
+        && (!('mutedText' in data) || (data.mutedText is string && data.mutedText.size() <= 30))
+        && (!('headingFont' in data) || (data.headingFont is string && data.headingFont.size() <= 80))
+        && (!('bodyFont' in data) || (data.bodyFont is string && data.bodyFont.size() <= 80))
+        && (!('headingScale' in data) || data.headingScale in ['compact', 'standard', 'editorial'])
+        && (!('sectionSpacing' in data) || data.sectionSpacing in ['compact', 'comfortable', 'airy'])
+        && (!('containerWidth' in data) || (data.containerWidth is string && data.containerWidth.size() <= 30))
+        && (!('buttonRadius' in data) || (data.buttonRadius is string && data.buttonRadius.size() <= 30))
+        && (!('cardBorderStyle' in data) || data.cardBorderStyle in ['hairline', 'soft-shadow'])
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMediaItem(data) {
+      return data.keys().hasAll(['slug', 'title', 'fileUrl', 'updatedAt'])
+        && data.keys().hasOnly(['slug', 'title', 'fileUrl', 'folder', 'mimeType', 'updatedAt'])
+        && isValidId(data.slug)
+        && data.slug.size() >= 2
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && data.fileUrl is string && data.fileUrl.size() >= 1 && data.fileUrl.size() <= 500
+        && (!('folder' in data) || (data.folder is string && data.folder.size() <= 40))
+        && (!('mimeType' in data) || (data.mimeType is string && data.mimeType.size() <= 80))
         && data.updatedAt is timestamp;
     }
 
     function isValidSiteConfig(data) {
       return data.keys().hasAll(['siteName', 'updatedAt'])
-        && data.keys().hasOnly(['siteName', 'announcementText', 'contactEmail', 'contactPhone', 'whatsappNumber', 'updatedAt'])
+        && data.keys().hasOnly([
+          'siteName', 'announcementText', 'contactEmail', 'contactPhone',
+          'whatsappNumber', 'businessAddress', 'seoDefaultTitle', 'seoDefaultDescription',
+          'analyticsId', 'exportCountriesStat', 'satisfactionStat', 'experienceYearsStat',
+          'maintenanceMode', 'updatedAt'
+        ])
         && data.siteName is string && data.siteName.size() >= 1 && data.siteName.size() <= 120
         && (!('announcementText' in data) || (data.announcementText is string && data.announcementText.size() <= 300))
         && (!('contactEmail' in data) || (data.contactEmail is string && data.contactEmail.size() <= 160))
         && (!('contactPhone' in data) || (data.contactPhone is string && data.contactPhone.size() <= 60))
         && (!('whatsappNumber' in data) || (data.whatsappNumber is string && data.whatsappNumber.size() <= 40))
+        && (!('businessAddress' in data) || (data.businessAddress is string && data.businessAddress.size() <= 500))
+        && (!('seoDefaultTitle' in data) || (data.seoDefaultTitle is string && data.seoDefaultTitle.size() <= 160))
+        && (!('seoDefaultDescription' in data) || (data.seoDefaultDescription is string && data.seoDefaultDescription.size() <= 400))
+        && (!('analyticsId' in data) || (data.analyticsId is string && data.analyticsId.size() <= 60))
+        && (!('exportCountriesStat' in data) || (data.exportCountriesStat is string && data.exportCountriesStat.size() <= 30))
+        && (!('satisfactionStat' in data) || (data.satisfactionStat is string && data.satisfactionStat.size() <= 30))
+        && (!('experienceYearsStat' in data) || (data.experienceYearsStat is string && data.experienceYearsStat.size() <= 30))
+        && (!('maintenanceMode' in data) || data.maintenanceMode is bool)
         && data.updatedAt is timestamp;
     }
 
@@ -177,13 +395,11 @@ service cloud.firestore {
     // Collection Rules
     // =====================================
 
-    // Startup connection check document
     match /test/{docId} {
       allow get: if docId == 'connection';
       allow list, write: if false;
     }
 
-    // Trusted Admin Directory (only Root Admin can manage)
     match /admins/{userId} {
       allow get: if isValidId(userId) && (isOwner(userId) || isRootAdmin());
       allow list: if isRootAdmin();
@@ -197,11 +413,10 @@ service cloud.firestore {
         && isRootAdmin()
         && incoming().uid == existing().uid
         && incoming().createdAt == existing().createdAt
-        && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'role']);
+        && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'fullName', 'role']);
       allow delete: if isValidId(userId) && isRootAdmin() && userId != request.auth.uid;
     }
 
-    // Users & Isolated PII Subcollection
     match /users/{userId} {
       allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
       allow list: if isRootAdmin();
@@ -236,7 +451,22 @@ service cloud.firestore {
       }
     }
 
-    // Public Export Product Catalog (Admin Write, Public Published Read)
+    match /categories/{categoryId} {
+      allow get: if isValidId(categoryId) && (existing().isActive == true || isAdmin());
+      allow list: if resource.data.isActive == true || isRootAdmin();
+      allow create: if isValidId(categoryId)
+        && isAdmin()
+        && isValidCategory(incoming())
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(categoryId)
+        && isValidCategory(incoming())
+        && isAdmin()
+        && incoming().slug == existing().slug
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'description', 'imageUrl', 'sortOrder', 'isActive', 'updatedAt']);
+      allow delete: if isValidId(categoryId) && isAdmin();
+    }
+
     match /products/{productId} {
       allow get: if isValidId(productId) && (existing().isPublished == true || isAdmin());
       allow list: if resource.data.isPublished == true || isRootAdmin();
@@ -250,13 +480,14 @@ service cloud.firestore {
         && incoming().slug == existing().slug
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly([
-          'name', 'categorySlug', 'shortDescription', 'moq', 'origin',
-          'primaryImage', 'isPublished', 'sortOrder', 'updatedAt'
+          'name', 'categorySlug', 'categoryName', 'shortDescription', 'fullDescription',
+          'moq', 'origin', 'primaryImage', 'gallery', 'grades', 'packagingOptions',
+          'applications', 'specifications', 'seoTitle', 'seoDescription',
+          'isPublished', 'featured', 'sortOrder', 'updatedAt'
         ]);
       allow delete: if isValidId(productId) && isAdmin();
     }
 
-    // B2B Buyer Inquiries (Strict Owner/Admin Isolation + Terminal Locking)
     match /inquiries/{inquiryId} {
       allow get: if isValidId(inquiryId) && (isAdmin() || (isVerified() && existing().ownerUid == request.auth.uid));
       allow list: if isVerified() && (resource.data.ownerUid == request.auth.uid || request.auth.token.email == 'rajalihassan59@gmail.com');
@@ -286,7 +517,6 @@ service cloud.firestore {
       allow delete: if isValidId(inquiryId) && isAdmin();
     }
 
-    // Commercial Quotations (Admin Managed, Buyer Readable)
     match /quotations/{quotationId} {
       allow get: if isValidId(quotationId) && (isAdmin() || (isVerified() && existing().buyerUid == request.auth.uid));
       allow list: if isVerified() && (resource.data.buyerUid == request.auth.uid || request.auth.token.email == 'rajalihassan59@gmail.com');
@@ -302,7 +532,7 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
-          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['currency', 'incoterms', 'totalAmount', 'status', 'updatedAt'])) ||
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['currency', 'incoterms', 'totalAmount', 'items', 'notes', 'validUntil', 'status', 'updatedAt'])) ||
           (
             isVerified()
             && existing().buyerUid == request.auth.uid
@@ -314,7 +544,6 @@ service cloud.firestore {
       allow delete: if isValidId(quotationId) && isAdmin();
     }
 
-    // Trade Blog Posts
     match /blogPosts/{postId} {
       allow get: if isValidId(postId) && (existing().status == 'published' || isAdmin());
       allow list: if resource.data.status == 'published' || isRootAdmin();
@@ -327,11 +556,162 @@ service cloud.firestore {
         && isAdmin()
         && incoming().slug == existing().slug
         && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'excerpt', 'authorName', 'status', 'updatedAt']);
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'excerpt', 'content', 'featuredImage', 'authorName',
+          'categoryName', 'categorySlug', 'seoTitle', 'seoDescription',
+          'status', 'publishedAt', 'updatedAt'
+        ]);
       allow delete: if isValidId(postId) && isAdmin();
     }
 
-    // Public Site Configuration
+    match /certifications/{certId} {
+      allow get: if isValidId(certId) && (existing().isPublished == true || isAdmin());
+      allow list: if resource.data.isPublished == true || isRootAdmin();
+      allow create: if isValidId(certId)
+        && isAdmin()
+        && isValidCertification(incoming())
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(certId)
+        && isValidCertification(incoming())
+        && isAdmin()
+        && incoming().slug == existing().slug
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'issuingOrganization', 'certificateNumber', 'issueDate',
+          'expiryDate', 'fileUrl', 'docType', 'isVerified', 'isPublished', 'updatedAt'
+        ]);
+      allow delete: if isValidId(certId) && isAdmin();
+    }
+
+    match /testimonials/{testimonialId} {
+      allow get: if isValidId(testimonialId) && (existing().isPublished == true || isAdmin());
+      allow list: if resource.data.isPublished == true || isRootAdmin();
+      allow create: if isValidId(testimonialId)
+        && isAdmin()
+        && isValidTestimonial(incoming())
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(testimonialId)
+        && isValidTestimonial(incoming())
+        && isAdmin()
+        && incoming().slug == existing().slug
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'customerName', 'companyName', 'country', 'quoteText',
+          'rating', 'isSample', 'isPublished', 'sortOrder', 'updatedAt'
+        ]);
+      allow delete: if isValidId(testimonialId) && isAdmin();
+    }
+
+    match /exportDestinations/{destId} {
+      allow get: if isValidId(destId) && (existing().isActive == true || isAdmin());
+      allow list: if resource.data.isActive == true || isRootAdmin();
+      allow create: if isValidId(destId)
+        && isAdmin()
+        && isValidExportDestination(incoming())
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(destId)
+        && isValidExportDestination(incoming())
+        && isAdmin()
+        && incoming().slug == existing().slug
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'countryName', 'countryCode', 'region', 'shippingMethods',
+          'transitTimeDays', 'minOrderVolume', 'notes', 'mapX', 'mapY', 'isActive', 'updatedAt'
+        ]);
+      allow delete: if isValidId(destId) && isAdmin();
+    }
+
+    match /packagingOptions/{pkgId} {
+      allow get: if isValidId(pkgId) && (existing().isActive == true || isAdmin());
+      allow list: if resource.data.isActive == true || isRootAdmin();
+      allow create: if isValidId(pkgId)
+        && isAdmin()
+        && isValidPackagingOption(incoming())
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(pkgId)
+        && isValidPackagingOption(incoming())
+        && isAdmin()
+        && incoming().slug == existing().slug
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'categoryType', 'sizesAvailable', 'material',
+          'privateLabelSupported', 'moq', 'description', 'imageUrl', 'isActive', 'updatedAt'
+        ]);
+      allow delete: if isValidId(pkgId) && isAdmin();
+    }
+
+    match /cmsPages/{pageId} {
+      allow get: if isValidId(pageId) && (existing().isPublic == true || isAdmin());
+      allow list: if resource.data.isPublic == true || isRootAdmin();
+      allow create: if isValidId(pageId)
+        && isAdmin()
+        && isValidCmsPage(incoming())
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(pageId)
+        && isValidCmsPage(incoming())
+        && isAdmin()
+        && incoming().slug == existing().slug
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'pageTitle', 'seoTitle', 'seoDescription', 'content', 'isPublic', 'updatedAt'
+        ]);
+      allow delete: if isValidId(pageId) && isAdmin();
+    }
+
+    match /pageSections/{sectionId} {
+      allow get: if isValidId(sectionId) && (existing().isEnabled == true || isAdmin());
+      allow list: if resource.data.isEnabled == true || isRootAdmin();
+      allow create: if isValidId(sectionId)
+        && isAdmin()
+        && isValidPageSection(incoming())
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(sectionId)
+        && isValidPageSection(incoming())
+        && isAdmin()
+        && incoming().sectionKey == existing().sectionKey
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'pageSlug', 'sectionType', 'title', 'subtitle',
+          'content', 'layoutVariant', 'sortOrder', 'isEnabled', 'updatedAt'
+        ]);
+      allow delete: if isValidId(sectionId) && isAdmin();
+    }
+
+    match /designSettings/{docId} {
+      allow get: if isValidId(docId) && (docId == 'published' || isAdmin());
+      allow list: if false;
+      allow create: if isValidId(docId)
+        && isAdmin()
+        && isValidDesignSettings(incoming())
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(docId)
+        && isValidDesignSettings(incoming())
+        && isAdmin()
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'primaryColor', 'secondaryColor', 'accentPink', 'blushSurface', 'canvasBg',
+          'textCharcoal', 'mutedText', 'headingFont', 'bodyFont', 'headingScale',
+          'sectionSpacing', 'containerWidth', 'buttonRadius', 'cardBorderStyle', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    match /mediaItems/{mediaId} {
+      allow get: if isValidId(mediaId) && isAdmin();
+      allow list: if isRootAdmin();
+      allow create: if isValidId(mediaId)
+        && isAdmin()
+        && isValidMediaItem(incoming())
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(mediaId)
+        && isValidMediaItem(incoming())
+        && isAdmin()
+        && incoming().slug == existing().slug
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'fileUrl', 'folder', 'mimeType', 'updatedAt']);
+      allow delete: if isValidId(mediaId) && isAdmin();
+    }
+
     match /siteConfig/{docId} {
       allow get: if isValidId(docId);
       allow list: if false;
@@ -344,7 +724,10 @@ service cloud.firestore {
         && isAdmin()
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly([
-          'siteName', 'announcementText', 'contactEmail', 'contactPhone', 'whatsappNumber', 'updatedAt'
+          'siteName', 'announcementText', 'contactEmail', 'contactPhone',
+          'whatsappNumber', 'businessAddress', 'seoDefaultTitle', 'seoDefaultDescription',
+          'analyticsId', 'exportCountriesStat', 'satisfactionStat', 'experienceYearsStat',
+          'maintenanceMode', 'updatedAt'
         ]);
       allow delete: if false;
     }

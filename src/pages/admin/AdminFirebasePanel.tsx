@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Cloud, FileSpreadsheet, RefreshCw, ShieldCheck, UserCheck } from 'lucide-react';
+import { Cloud, Database, FileSpreadsheet, RefreshCw, ShieldCheck, UserCheck } from 'lucide-react';
 import { useFirebase, type CloudInquiry } from '../../context/FirebaseContext';
 import { useSite } from '../../context/SiteContext';
+import { seedAllDefaultsToFirestore } from '../../services/firestoreBackend';
 
 const INQUIRY_STATUSES = [
   'New',
@@ -14,7 +15,7 @@ const INQUIRY_STATUSES = [
 ];
 
 export const AdminFirebasePanel: React.FC = () => {
-  const { data } = useSite();
+  const { data, refreshBootstrap } = useSite();
   const {
     user,
     authReady,
@@ -31,6 +32,7 @@ export const AdminFirebasePanel: React.FC = () => {
   const [inquiries, setInquiries] = useState<CloudInquiry[]>([]);
   const [loadingInquiries, setLoadingInquiries] = useState(false);
   const [syncing, setSyncing] = useState(false);
+  const [seeding, setSeeding] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [quoteTarget, setQuoteTarget] = useState<CloudInquiry | null>(null);
@@ -98,15 +100,34 @@ export const AdminFirebasePanel: React.FC = () => {
           contactEmail: data.settings?.contact_email,
           contactPhone: data.settings?.contact_phone,
           whatsappNumber: data.settings?.whatsapp_number,
+          businessAddress: data.settings?.business_address,
         }
       );
+      await refreshBootstrap();
       setNotice(
-        `Synced ${res.productsSynced} products, ${res.postsSynced} articles, and public site configuration to Firestore.`
+        `Synced ${res.productsSynced} products, ${res.postsSynced} articles, and public site configuration in Cloud Firestore.`
       );
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Catalog sync failed.');
     } finally {
       setSyncing(false);
+    }
+  };
+
+  const handleSeedDefaults = async () => {
+    setSeeding(true);
+    setNotice(null);
+    setErrorMsg(null);
+    try {
+      const res = await seedAllDefaultsToFirestore(true);
+      await refreshBootstrap();
+      setNotice(
+        `Seeded Cloud Firestore (${res.counts.categories} categories, ${res.counts.products} products, ${res.counts.blogPosts} articles, ${res.counts.cmsPages} CMS pages).`
+      );
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to seed defaults.');
+    } finally {
+      setSeeding(false);
     }
   };
 
@@ -142,10 +163,10 @@ export const AdminFirebasePanel: React.FC = () => {
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h2 className="font-serif-display text-2xl font-semibold text-[#292426]">
-            Firebase Auth &amp; Cloud Buyer Sync
+            Firebase Cloud Backend &amp; Real-Time Sync
           </h2>
           <p className="text-xs text-[#777174] mt-1">
-            Firebase handles Google Sign-In &amp; real-time buyer tracking alongside your Hostinger MySQL backend database.
+            All products, categories, website settings, blogs, inquiries, and quotations run live on Firebase Cloud Firestore.
           </p>
         </div>
         {user ? (
@@ -197,8 +218,7 @@ export const AdminFirebasePanel: React.FC = () => {
             Connect Google Admin Account
           </h3>
           <p className="text-xs text-[#777174] max-w-md mx-auto">
-            Sign in with your verified Google administrator account to publish catalog updates to Cloud Firestore
-            and issue live B2B quotations to signed-in buyers.
+            Sign in with your verified Google administrator account to manage Cloud Firestore records and issue live B2B quotations.
           </p>
           <button
             type="button"
@@ -210,24 +230,26 @@ export const AdminFirebasePanel: React.FC = () => {
         </div>
       )}
 
-      {user && !isFirebaseAdmin && (
-        <div className="bg-amber-50 border border-amber-200 rounded-xl p-5 text-xs text-amber-900">
-          Signed in as <strong>{user.email}</strong>, which does not currently hold Firebase Admin access.
-          Sign in with your root administrator Google account to sync catalog records or manage cloud inquiries.
-        </div>
-      )}
-
       {user && isFirebaseAdmin && (
         <>
           <div className="bg-white border border-[#EAD9D6] rounded-xl p-5 flex flex-wrap items-center justify-between gap-4">
             <div className="text-xs space-y-1">
-              <div className="font-semibold text-[#292426]">Public Catalog & Site Configuration Sync</div>
+              <div className="font-semibold text-[#292426]">Cloud Firestore Catalog &amp; Seed Management</div>
               <div className="text-[#777174]">
-                Publishes {data?.products?.length || 0} products, {data?.blogPosts?.length || 0} trade articles, and
-                public contact configuration to Firestore.
+                Active live catalog: {data?.products?.length || 0} products, {data?.categories?.length || 0} categories,{' '}
+                {data?.blogPosts?.length || 0} trade articles.
               </div>
             </div>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                disabled={seeding}
+                onClick={() => void handleSeedDefaults()}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-[#EAD9D6] bg-white text-[#6E202A] text-xs font-semibold hover:bg-[#FAF2F1] disabled:opacity-60"
+              >
+                <Database className="w-3.5 h-3.5" />
+                {seeding ? 'Seeding Firestore...' : 'Seed / Restore Default Catalog'}
+              </button>
               <button
                 type="button"
                 disabled={syncing || !data}
@@ -235,7 +257,7 @@ export const AdminFirebasePanel: React.FC = () => {
                 className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#6E202A] text-white text-xs font-semibold disabled:opacity-60"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${syncing ? 'animate-spin' : ''}`} />
-                {syncing ? 'Syncing...' : 'Sync Catalog to Firestore'}
+                {syncing ? 'Syncing...' : 'Sync Current State to Firestore'}
               </button>
               <button
                 type="button"

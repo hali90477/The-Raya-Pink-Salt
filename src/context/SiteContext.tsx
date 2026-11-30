@@ -1,5 +1,11 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { fetchWithRetry } from '../utils/safeFetch';
+import { doc, onSnapshot } from 'firebase/firestore';
+import { db } from '../firebase';
+import {
+  fetchPublicBootstrapFromFirestore,
+  mapSiteConfigDocToSettings,
+} from '../services/firestoreBackend';
+import { useFirebase } from './FirebaseContext';
 import type { SiteBootstrap } from '../types/raya';
 
 export type SupportedLang = 'EN' | 'AR' | 'FR' | 'DE';
@@ -83,35 +89,77 @@ function applyDesignTokens(tokens: SiteBootstrap['designTokens']) {
 }
 
 export const SiteProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const { isRootAdmin, authReady } = useFirebase();
   const [data, setData] = useState<SiteBootstrap | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [lang, setLang] = useState<SupportedLang>('EN');
 
-  const refreshBootstrap = useCallback(async (preview = false) => {
-    try {
-      const qs = preview || window.location.search.includes('preview=1') ? '?preview=1' : '';
-      const res = await fetchWithRetry(`/api/public/bootstrap${qs}`);
-      if (!res.ok) throw new Error('Unable to load site configuration');
-      const json = (await res.json()) as SiteBootstrap;
-      setData(json);
-      if (json.designTokens) {
-        applyDesignTokens(json.designTokens);
+  const refreshBootstrap = useCallback(
+    async (_preview = false) => {
+      try {
+        const json = await fetchPublicBootstrapFromFirestore(isRootAdmin);
+        setData(json);
+        if (json.designTokens) {
+          applyDesignTokens(json.designTokens);
+        }
+        if (json.settings?.seo_default_title) {
+          document.title = json.settings.seo_default_title;
+        }
+        setError(null);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Failed to load site data from Firebase');
+      } finally {
+        setLoading(false);
       }
-      if (json.settings?.seo_default_title) {
-        document.title = json.settings.seo_default_title;
-      }
-      setError(null);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load site data');
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+    },
+    [isRootAdmin]
+  );
 
   useEffect(() => {
+    if (!authReady) return;
     void refreshBootstrap();
-  }, [refreshBootstrap]);
+  }, [authReady, refreshBootstrap]);
+
+  // Real-time listeners for siteConfig/public and designSettings/published
+  useEffect(() => {
+    const unsubCfg = onSnapshot(
+      doc(db, 'siteConfig', 'public'),
+      (snap) => {
+        if (!snap.exists()) return;
+        const nextSettings = mapSiteConfigDocToSettings(snap.data() as Record<string, unknown>);
+        setData((prev) =>
+          prev
+            ? {
+                ...prev,
+                maintenanceMode: nextSettings.maintenance_mode === '1',
+                settings: nextSettings,
+              }
+            : prev
+        );
+        if (nextSettings.seo_default_title) {
+          document.title = nextSettings.seo_default_title;
+        }
+      },
+      () => undefined
+    );
+
+    const unsubDesign = onSnapshot(
+      doc(db, 'designSettings', 'published'),
+      (snap) => {
+        if (!snap.exists()) return;
+        const tokens = snap.data() as SiteBootstrap['designTokens'];
+        applyDesignTokens(tokens);
+        setData((prev) => (prev ? { ...prev, designTokens: tokens } : prev));
+      },
+      () => undefined
+    );
+
+    return () => {
+      unsubCfg();
+      unsubDesign();
+    };
+  }, []);
 
   const t = useCallback(
     (key: string, fallback?: string) => UI_COPY[lang]?.[key] || UI_COPY.EN[key] || fallback || key,

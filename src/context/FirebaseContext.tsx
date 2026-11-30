@@ -23,6 +23,12 @@ import {
   ROOT_ADMIN_EMAIL,
   sanitizeId,
 } from '../firebase';
+import {
+  saveBlogPostToFirestore,
+  saveProductToFirestore,
+  saveSiteConfigToFirestore,
+  seedAllDefaultsToFirestore,
+} from '../services/firestoreBackend';
 
 export interface CloudInquiry {
   id: string;
@@ -55,6 +61,9 @@ export interface CloudQuotation {
   currency: string;
   incoterms?: string;
   totalAmount: number;
+  items?: Array<Record<string, unknown>>;
+  notes?: string;
+  validUntil?: string;
   status: string;
   createdAt?: unknown;
   updatedAt?: unknown;
@@ -85,7 +94,7 @@ interface FirebaseContextValue {
   myQuotations: CloudQuotation[];
   signInWithGoogle: () => Promise<User | null>;
   signOutFirebase: () => Promise<void>;
-  saveInquiryToFirestore: (input: InquirySyncInput) => Promise<void>;
+  saveInquiryToFirestore: (input: InquirySyncInput, userOverride?: User | null) => Promise<void>;
   acceptQuotationInFirestore: (quotationId: string) => Promise<void>;
   syncCatalogToFirestore: (
     products: Array<{
@@ -112,9 +121,19 @@ interface FirebaseContextValue {
       contactEmail?: string;
       contactPhone?: string;
       whatsappNumber?: string;
+      businessAddress?: string;
     }
   ) => Promise<{ productsSynced: number; postsSynced: number }>;
+  syncSiteConfigToFirestore: (siteConfig: {
+    siteName: string;
+    announcementText?: string;
+    contactEmail?: string;
+    contactPhone?: string;
+    whatsappNumber?: string;
+    businessAddress?: string;
+  }) => Promise<void>;
   listAllFirestoreInquiries: () => Promise<CloudInquiry[]>;
+  listAllFirestoreQuotations: () => Promise<CloudQuotation[]>;
   updateInquiryStatusInFirestore: (inquiryId: string, status: string, additionalMessage?: string) => Promise<void>;
   issueQuotationInFirestore: (payload: {
     quoteNumber: string;
@@ -125,8 +144,12 @@ interface FirebaseContextValue {
     currency: string;
     incoterms?: string;
     totalAmount: number;
+    items?: Array<Record<string, unknown>>;
+    notes?: string;
+    validUntil?: string;
     status: 'Draft' | 'Sent';
   }) => Promise<void>;
+  updateQuotationStatusInFirestore: (quotationId: string, status: string) => Promise<void>;
 }
 
 const FirebaseContext = createContext<FirebaseContextValue | undefined>(undefined);
@@ -135,7 +158,10 @@ async function syncSignedInUserProfile(currentUser: User): Promise<void> {
   if (!currentUser.emailVerified || !currentUser.email) return;
 
   const uid = sanitizeId(currentUser.uid, BLUEPRINT_LIMITS.idMax);
-  const displayName = clampStr(currentUser.displayName || currentUser.email.split('@')[0] || 'Buyer', BLUEPRINT_LIMITS.displayNameMax);
+  const displayName = clampStr(
+    currentUser.displayName || currentUser.email.split('@')[0] || 'Buyer',
+    BLUEPRINT_LIMITS.displayNameMax
+  );
   const email = clampStr(currentUser.email, BLUEPRINT_LIMITS.emailMax);
 
   const profileRef = doc(db, 'users', uid);
@@ -201,14 +227,24 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           console.error('Profile sync warning:', err);
         }
 
+        let adminAuthorized = false;
         if (nextUser.email?.toLowerCase() === ROOT_ADMIN_EMAIL.toLowerCase()) {
-          setIsFirebaseAdmin(true);
+          adminAuthorized = true;
         } else {
           try {
             const adminSnap = await getDoc(doc(db, 'admins', sanitizeId(nextUser.uid)));
-            setIsFirebaseAdmin(adminSnap.exists());
+            adminAuthorized = adminSnap.exists();
           } catch {
-            setIsFirebaseAdmin(false);
+            adminAuthorized = false;
+          }
+        }
+        setIsFirebaseAdmin(adminAuthorized);
+
+        if (adminAuthorized) {
+          try {
+            await seedAllDefaultsToFirestore(false);
+          } catch (seedErr) {
+            console.error('Initial Firestore seed warning:', seedErr);
           }
         }
       } else {
@@ -275,9 +311,12 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   }, []);
 
   const saveInquiryToFirestore = useCallback(
-    async (input: InquirySyncInput) => {
-      if (!user || !user.emailVerified) return;
-      const uid = sanitizeId(user.uid, BLUEPRINT_LIMITS.idMax);
+    async (input: InquirySyncInput, userOverride?: User | null) => {
+      const activeUser = userOverride || auth.currentUser || user;
+      if (!activeUser || !activeUser.emailVerified) {
+        throw new Error('Please sign in with Google to submit your inquiry.');
+      }
+      const uid = sanitizeId(activeUser.uid, BLUEPRINT_LIMITS.idMax);
       let refCode = sanitizeId(input.referenceCode, BLUEPRINT_LIMITS.referenceCodeMax);
       if (refCode.length < BLUEPRINT_LIMITS.referenceCodeMin) {
         refCode = `RAYA-${Date.now()}`;
@@ -287,7 +326,9 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         referenceCode: refCode,
         ownerUid: uid,
         fullName: clampStr(input.fullName, BLUEPRINT_LIMITS.fullNameMax) || 'Buyer',
-        businessEmail: clampStr(input.businessEmail, BLUEPRINT_LIMITS.emailMax) || clampStr(user.email, BLUEPRINT_LIMITS.emailMax),
+        businessEmail:
+          clampStr(input.businessEmail, BLUEPRINT_LIMITS.emailMax) ||
+          clampStr(activeUser.email, BLUEPRINT_LIMITS.emailMax),
         country: clampStr(input.country, BLUEPRINT_LIMITS.countryMax) || 'Global',
         productName: clampStr(input.productName, BLUEPRINT_LIMITS.productNameMax) || 'Himalayan Pink Salt',
         quantityRequired: clampStr(input.quantityRequired, BLUEPRINT_LIMITS.quantityMax) || '1 FCL',
@@ -299,10 +340,16 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       if (input.companyName?.trim()) payload.companyName = clampStr(input.companyName, BLUEPRINT_LIMITS.companyNameMax);
       if (input.phoneWhatsapp?.trim()) payload.phoneWhatsapp = clampStr(input.phoneWhatsapp, BLUEPRINT_LIMITS.phoneMax);
       if (input.productGrade?.trim()) payload.productGrade = clampStr(input.productGrade, BLUEPRINT_LIMITS.productGradeMax);
-      if (input.packagingRequirements?.trim()) payload.packagingRequirements = clampStr(input.packagingRequirements, BLUEPRINT_LIMITS.packagingMax);
+      if (input.packagingRequirements?.trim()) {
+        payload.packagingRequirements = clampStr(input.packagingRequirements, BLUEPRINT_LIMITS.packagingMax);
+      }
       if (typeof input.privateLabelRequired === 'boolean') payload.privateLabelRequired = input.privateLabelRequired;
-      if (input.shippingDestination?.trim()) payload.shippingDestination = clampStr(input.shippingDestination, BLUEPRINT_LIMITS.destinationMax);
-      if (input.additionalMessage?.trim()) payload.additionalMessage = clampStr(input.additionalMessage, BLUEPRINT_LIMITS.messageMax);
+      if (input.shippingDestination?.trim()) {
+        payload.shippingDestination = clampStr(input.shippingDestination, BLUEPRINT_LIMITS.destinationMax);
+      }
+      if (input.additionalMessage?.trim()) {
+        payload.additionalMessage = clampStr(input.additionalMessage, BLUEPRINT_LIMITS.messageMax);
+      }
 
       try {
         await setDoc(doc(db, 'inquiries', refCode), payload);
@@ -355,72 +402,69 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         contactEmail?: string;
         contactPhone?: string;
         whatsappNumber?: string;
+        businessAddress?: string;
       }
     ) => {
       let productsSynced = 0;
       let postsSynced = 0;
 
       for (const p of products) {
-        let slug = sanitizeId(p.slug, BLUEPRINT_LIMITS.idMax);
-        if (slug.length < 2) slug = `p-${slug}`;
-        const docPayload: Record<string, unknown> = {
-          slug,
-          name: clampStr(p.name, BLUEPRINT_LIMITS.productNameMax) || slug,
-          isPublished: p.isPublished !== false,
-          updatedAt: serverTimestamp(),
-        };
-        if (p.categorySlug) docPayload.categorySlug = clampStr(p.categorySlug, BLUEPRINT_LIMITS.categorySlugMax);
-        if (p.shortDescription) docPayload.shortDescription = clampStr(p.shortDescription, BLUEPRINT_LIMITS.shortDescriptionMax);
-        if (p.moq) docPayload.moq = clampStr(p.moq, BLUEPRINT_LIMITS.moqMax);
-        if (p.origin) docPayload.origin = clampStr(p.origin, BLUEPRINT_LIMITS.originMax);
-        if (p.primaryImage) docPayload.primaryImage = clampStr(p.primaryImage, BLUEPRINT_LIMITS.primaryImageMax);
-        if (typeof p.sortOrder === 'number') docPayload.sortOrder = Math.trunc(p.sortOrder);
-
-        try {
-          await setDoc(doc(db, 'products', slug), docPayload);
-          productsSynced += 1;
-        } catch (err) {
-          handleFirestoreError(err, OperationType.WRITE, `products/${slug}`);
-        }
+        await saveProductToFirestore({
+          slug: p.slug,
+          name: p.name,
+          categorySlug: p.categorySlug,
+          shortDescription: p.shortDescription,
+          moq: p.moq,
+          origin: p.origin,
+          primaryImage: p.primaryImage,
+          isPublished: p.isPublished,
+          sortOrder: p.sortOrder,
+        });
+        productsSynced += 1;
       }
 
       for (const post of blogPosts) {
-        let slug = sanitizeId(post.slug, BLUEPRINT_LIMITS.idMax);
-        if (slug.length < 2) slug = `post-${slug}`;
-        const status = post.status === 'draft' || post.status === 'scheduled' ? post.status : 'published';
-        const postPayload: Record<string, unknown> = {
-          slug,
-          title: clampStr(post.title, BLUEPRINT_LIMITS.titleMax) || slug,
-          status,
-          updatedAt: serverTimestamp(),
-        };
-        if (post.excerpt) postPayload.excerpt = clampStr(post.excerpt, BLUEPRINT_LIMITS.excerptMax);
-        if (post.authorName) postPayload.authorName = clampStr(post.authorName, BLUEPRINT_LIMITS.authorNameMax);
-
-        try {
-          await setDoc(doc(db, 'blogPosts', slug), postPayload);
-          postsSynced += 1;
-        } catch (err) {
-          handleFirestoreError(err, OperationType.WRITE, `blogPosts/${slug}`);
-        }
+        await saveBlogPostToFirestore({
+          slug: post.slug,
+          title: post.title,
+          excerpt: post.excerpt,
+          authorName: post.authorName,
+          status: post.status === 'draft' || post.status === 'scheduled' ? post.status : 'published',
+        });
+        postsSynced += 1;
       }
 
-      const cfgPayload: Record<string, unknown> = {
-        siteName: clampStr(siteConfig.siteName, BLUEPRINT_LIMITS.siteNameMax) || 'THE RAYA',
-        updatedAt: serverTimestamp(),
-      };
-      if (siteConfig.announcementText) cfgPayload.announcementText = clampStr(siteConfig.announcementText, BLUEPRINT_LIMITS.announcementMax);
-      if (siteConfig.contactEmail) cfgPayload.contactEmail = clampStr(siteConfig.contactEmail, BLUEPRINT_LIMITS.emailMax);
-      if (siteConfig.contactPhone) cfgPayload.contactPhone = clampStr(siteConfig.contactPhone, BLUEPRINT_LIMITS.contactPhoneMax);
-      if (siteConfig.whatsappNumber) cfgPayload.whatsappNumber = clampStr(siteConfig.whatsappNumber, BLUEPRINT_LIMITS.phoneMax);
-
-      try {
-        await setDoc(doc(db, 'siteConfig', 'public'), cfgPayload);
-      } catch (err) {
-        handleFirestoreError(err, OperationType.WRITE, 'siteConfig/public');
-      }
+      await saveSiteConfigToFirestore({
+        site_name: siteConfig.siteName,
+        announcement_text: siteConfig.announcementText || '',
+        contact_email: siteConfig.contactEmail || '',
+        contact_phone: siteConfig.contactPhone || '',
+        whatsapp_number: siteConfig.whatsappNumber || '',
+        business_address: siteConfig.businessAddress || '',
+      });
 
       return { productsSynced, postsSynced };
+    },
+    []
+  );
+
+  const syncSiteConfigToFirestore = useCallback(
+    async (siteConfig: {
+      siteName: string;
+      announcementText?: string;
+      contactEmail?: string;
+      contactPhone?: string;
+      whatsappNumber?: string;
+      businessAddress?: string;
+    }) => {
+      await saveSiteConfigToFirestore({
+        site_name: siteConfig.siteName,
+        announcement_text: siteConfig.announcementText || '',
+        contact_email: siteConfig.contactEmail || '',
+        contact_phone: siteConfig.contactPhone || '',
+        whatsapp_number: siteConfig.whatsappNumber || '',
+        business_address: siteConfig.businessAddress || '',
+      });
     },
     []
   );
@@ -434,6 +478,18 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       }));
     } catch (err) {
       handleFirestoreError(err, OperationType.LIST, 'inquiries');
+    }
+  }, []);
+
+  const listAllFirestoreQuotations = useCallback(async () => {
+    try {
+      const snap = await getDocs(collection(db, 'quotations'));
+      return snap.docs.map((d) => ({
+        id: d.id,
+        ...(d.data() as Omit<CloudQuotation, 'id'>),
+      }));
+    } catch (err) {
+      handleFirestoreError(err, OperationType.LIST, 'quotations');
     }
   }, []);
 
@@ -466,6 +522,9 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       currency: string;
       incoterms?: string;
       totalAmount: number;
+      items?: Array<Record<string, unknown>>;
+      notes?: string;
+      validUntil?: string;
       status: 'Draft' | 'Sent';
     }) => {
       let quoteNumber = sanitizeId(payload.quoteNumber, BLUEPRINT_LIMITS.referenceCodeMax);
@@ -474,7 +533,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       }
       const docData: Record<string, unknown> = {
         quoteNumber,
-        buyerUid: sanitizeId(payload.buyerUid, BLUEPRINT_LIMITS.idMax),
+        buyerUid: sanitizeId(payload.buyerUid || 'guest', BLUEPRINT_LIMITS.idMax),
         buyerName: clampStr(payload.buyerName, BLUEPRINT_LIMITS.fullNameMax) || 'Buyer',
         buyerEmail: clampStr(payload.buyerEmail, BLUEPRINT_LIMITS.emailMax),
         currency: clampStr(payload.currency, BLUEPRINT_LIMITS.currencyMax) || 'USD',
@@ -483,8 +542,21 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       };
-      if (payload.buyerCompany?.trim()) docData.buyerCompany = clampStr(payload.buyerCompany, BLUEPRINT_LIMITS.companyNameMax);
-      if (payload.incoterms?.trim()) docData.incoterms = clampStr(payload.incoterms, BLUEPRINT_LIMITS.incotermsMax);
+      if (payload.buyerCompany?.trim()) {
+        docData.buyerCompany = clampStr(payload.buyerCompany, BLUEPRINT_LIMITS.companyNameMax);
+      }
+      if (payload.incoterms?.trim()) {
+        docData.incoterms = clampStr(payload.incoterms, BLUEPRINT_LIMITS.incotermsMax);
+      }
+      if (Array.isArray(payload.items)) {
+        docData.items = payload.items.slice(0, 20);
+      }
+      if (payload.notes?.trim()) {
+        docData.notes = clampStr(payload.notes, BLUEPRINT_LIMITS.notesMax);
+      }
+      if (payload.validUntil?.trim()) {
+        docData.validUntil = clampStr(payload.validUntil, 40);
+      }
 
       try {
         await setDoc(doc(db, 'quotations', quoteNumber), docData);
@@ -494,6 +566,18 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     },
     []
   );
+
+  const updateQuotationStatusInFirestore = useCallback(async (quotationId: string, status: string) => {
+    const safeId = sanitizeId(quotationId);
+    try {
+      await updateDoc(doc(db, 'quotations', safeId), {
+        status,
+        updatedAt: serverTimestamp(),
+      });
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `quotations/${safeId}`);
+    }
+  }, []);
 
   return (
     <FirebaseContext.Provider
@@ -509,9 +593,12 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         saveInquiryToFirestore,
         acceptQuotationInFirestore,
         syncCatalogToFirestore,
+        syncSiteConfigToFirestore,
         listAllFirestoreInquiries,
+        listAllFirestoreQuotations,
         updateInquiryStatusInFirestore,
         issueQuotationInFirestore,
+        updateQuotationStatusInFirestore,
       }}
     >
       {children}

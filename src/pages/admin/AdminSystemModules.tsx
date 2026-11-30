@@ -1,44 +1,80 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Download, ExternalLink, Lock, Shield, Unlock } from 'lucide-react';
+import { Database, Download, ExternalLink, Shield, Trash2 } from 'lucide-react';
+import { useFirebase } from '../../context/FirebaseContext';
 import { useSite } from '../../context/SiteContext';
+import {
+  deleteAdminMemberFromFirestore,
+  exportFullFirestoreBackup,
+  listAllAdminMembersFromFirestore,
+  saveAdminMemberToFirestore,
+  saveSiteConfigToFirestore,
+  seedAllDefaultsToFirestore,
+  type AdminMemberRecord,
+} from '../../services/firestoreBackend';
+import { ROOT_ADMIN_EMAIL } from '../../firebase';
+import { buildCsv } from '../../utils/exportCalculations';
 
-interface ApiFetchFn {
-  (url: string, init?: RequestInit): Promise<Response>;
-}
-
-export const AdminNewsletterPanel: React.FC<{ apiFetch: ApiFetchFn }> = ({ apiFetch }) => {
-  const [subs, setSubs] = useState<any[]>([]);
+export const AdminNewsletterPanel: React.FC = () => {
+  const { listAllFirestoreInquiries } = useFirebase();
+  const [leads, setLeads] = useState<Array<{ email: string; name: string; company: string; country: string; product: string }>>([]);
   const [q, setQ] = useState('');
 
   const load = useCallback(async () => {
-    const res = await apiFetch(`/api/admin/newsletter${q ? `?q=${encodeURIComponent(q)}` : ''}`);
-    if (res.ok) setSubs((await res.json()).subscribers || []);
-  }, [apiFetch, q]);
+    try {
+      const inquiries = await listAllFirestoreInquiries();
+      const unique = new Map<string, { email: string; name: string; company: string; country: string; product: string }>();
+      for (const inq of inquiries) {
+        const key = (inq.businessEmail || '').trim().toLowerCase();
+        if (key && !unique.has(key)) {
+          unique.set(key, {
+            email: inq.businessEmail,
+            name: inq.fullName,
+            company: inq.companyName || '-',
+            country: inq.country,
+            product: inq.productName,
+          });
+        }
+      }
+      setLeads(Array.from(unique.values()));
+    } catch {
+      setLeads([]);
+    }
+  }, [listAllFirestoreInquiries]);
 
   useEffect(() => {
     void load();
   }, [load]);
 
-  const exportCsv = async () => {
-    const res = await apiFetch('/api/admin/newsletter/export/csv');
-    if (res.ok) {
-      const blob = await res.blob();
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = 'theraya-subscribers.csv';
-      a.click();
-      URL.revokeObjectURL(url);
-    }
+  const filtered = leads.filter((l) => {
+    if (!q.trim()) return true;
+    const s = q.trim().toLowerCase();
+    return `${l.email} ${l.name} ${l.company} ${l.country}`.toLowerCase().includes(s);
+  });
+
+  const exportCsv = () => {
+    const csv = buildCsv(
+      ['Email', 'Contact Name', 'Company', 'Country', 'Last Requested Product'],
+      filtered.map((l) => [l.email, l.name, l.company, l.country, l.product])
+    );
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'theraya-trade-leads.csv';
+    a.click();
+    URL.revokeObjectURL(url);
   };
 
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="font-serif-display text-2xl font-semibold text-[#292426]">Newsletter Subscribers</h2>
+        <div>
+          <h2 className="font-serif-display text-2xl font-semibold text-[#292426]">Verified Buyer Trade Leads</h2>
+          <p className="text-xs text-[#777174]">Unique B2B buyer emails synced from Cloud Firestore inquiries.</p>
+        </div>
         <div className="flex gap-2">
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search email..." className="px-3 py-2 rounded-lg border border-[#EAD9D6] text-xs bg-white" />
-          <button type="button" onClick={() => void exportCsv()} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg border border-[#EAD9D6] bg-white text-xs font-medium">
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search email or country..." className="px-3 py-2 rounded-lg border border-[#EAD9D6] text-xs bg-white" />
+          <button type="button" onClick={exportCsv} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg border border-[#EAD9D6] bg-white text-xs font-medium">
             <Download className="w-4 h-4 text-[#6E202A]" /> Export CSV
           </button>
         </div>
@@ -49,36 +85,26 @@ export const AdminNewsletterPanel: React.FC<{ apiFetch: ApiFetchFn }> = ({ apiFe
           <thead className="bg-[#FAF2F1] text-left text-[#6E202A] uppercase">
             <tr>
               <th className="px-4 py-3">Email</th>
-              <th className="px-4 py-3">Source</th>
-              <th className="px-4 py-3">Subscribed At</th>
-              <th className="px-4 py-3">Status</th>
+              <th className="px-4 py-3">Buyer</th>
+              <th className="px-4 py-3">Company</th>
+              <th className="px-4 py-3">Country</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-[#EFE3E1]">
-            {subs.map((s) => (
-              <tr key={s.id}>
+            {filtered.map((s) => (
+              <tr key={s.email}>
                 <td className="px-4 py-3 font-medium">{s.email}</td>
-                <td className="px-4 py-3 text-[#777174]">{s.source_page}</td>
-                <td className="px-4 py-3 font-mono tabular-nums text-[#777174]">{s.subscribed_at}</td>
-                <td className="px-4 py-3">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      apiFetch(`/api/admin/newsletter/${s.id}`, {
-                        method: 'PATCH',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ status: s.status === 'subscribed' ? 'unsubscribed' : 'subscribed' }),
-                      }).then(() => load())
-                    }
-                    className="underline text-[#6E202A]"
-                  >
-                    {s.status}
-                  </button>
-                </td>
+                <td className="px-4 py-3">{s.name}</td>
+                <td className="px-4 py-3 text-[#777174]">{s.company}</td>
+                <td className="px-4 py-3 text-[#777174]">{s.country}</td>
               </tr>
             ))}
-            {subs.length === 0 && (
-              <tr><td colSpan={4} className="px-4 py-8 text-center text-[#777174]">No newsletter subscribers yet.</td></tr>
+            {filtered.length === 0 && (
+              <tr>
+                <td colSpan={4} className="px-4 py-8 text-center text-[#777174]">
+                  No buyer trade leads recorded yet.
+                </td>
+              </tr>
             )}
           </tbody>
         </table>
@@ -87,115 +113,157 @@ export const AdminNewsletterPanel: React.FC<{ apiFetch: ApiFetchFn }> = ({ apiFe
   );
 };
 
-export const AdminUsersPanel: React.FC<{ apiFetch: ApiFetchFn }> = ({ apiFetch }) => {
-  const [users, setUsers] = useState<any[]>([]);
-  const [roles, setRoles] = useState<any[]>([]);
-  const [form, setForm] = useState({ full_name: '', email: '', password: '', role_id: '' });
+export const AdminUsersPanel: React.FC = () => {
+  const { isRootAdmin, user } = useFirebase();
+  const [admins, setAdmins] = useState<AdminMemberRecord[]>([]);
+  const [form, setForm] = useState<{ uid: string; fullName: string; email: string; role: AdminMemberRecord['role'] }>({
+    uid: '',
+    fullName: '',
+    email: '',
+    role: 'sales_manager',
+  });
   const [msg, setMsg] = useState<string | null>(null);
+  const [errMsg, setErrMsg] = useState<string | null>(null);
 
   const load = useCallback(async () => {
-    const res = await apiFetch('/api/admin/users');
-    if (res.ok) {
-      const json = await res.json();
-      setUsers(json.users || []);
-      setRoles(json.roles || []);
-      if (json.roles?.[0] && !form.role_id) setForm((f) => ({ ...f, role_id: String(json.roles[0].id) }));
+    if (!isRootAdmin) return;
+    try {
+      const list = await listAllAdminMembersFromFirestore();
+      setAdmins(list);
+    } catch (err) {
+      setErrMsg(err instanceof Error ? err.message : 'Unable to load admin team members.');
     }
-  }, [apiFetch, form.role_id]);
+  }, [isRootAdmin]);
 
   useEffect(() => {
     void load();
   }, [load]);
 
-  const createUser = async (e: React.FormEvent) => {
+  const createAdmin = async (e: React.FormEvent) => {
     e.preventDefault();
     setMsg(null);
-    const res = await apiFetch('/api/admin/users', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(form),
-    });
-    const json = await res.json();
-    if (res.ok) {
-      setMsg('Team member created.');
-      setForm({ full_name: '', email: '', password: '', role_id: form.role_id });
+    setErrMsg(null);
+    try {
+      await saveAdminMemberToFirestore({
+        uid: form.uid.trim(),
+        email: form.email.trim(),
+        fullName: form.fullName.trim() || form.email.trim(),
+        role: form.role,
+      });
+      setMsg('Admin member saved in Cloud Firestore.');
+      setForm({ uid: '', fullName: '', email: '', role: 'sales_manager' });
       await load();
-    } else {
-      setMsg(json.error || 'Unable to create user.');
+    } catch (err) {
+      setErrMsg(err instanceof Error ? err.message : 'Unable to save admin member.');
     }
   };
 
   return (
     <div className="space-y-6">
-      <h2 className="font-serif-display text-2xl font-semibold text-[#292426]">Users & Role-Based Access</h2>
+      <div>
+        <h2 className="font-serif-display text-2xl font-semibold text-[#292426]">Firebase Admin Roles &amp; Access</h2>
+        <p className="text-xs text-[#777174]">
+          Root administrator: <strong>{ROOT_ADMIN_EMAIL}</strong>. Admin login uses Google Sign-In via Firebase Auth.
+        </p>
+      </div>
+
+      {errMsg && <div role="alert" className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-800">{errMsg}</div>}
       {msg && <div className="p-3 rounded-lg bg-[#FAF2F1] border border-[#EAD9D6] text-xs text-[#6E202A]">{msg}</div>}
 
-      <form onSubmit={createUser} className="bg-white border border-[#EAD9D6] rounded-xl p-5 grid grid-cols-1 sm:grid-cols-4 gap-3 text-xs">
-        <input required placeholder="Full Name" value={form.full_name} onChange={(e) => setForm({ ...form, full_name: e.target.value })} className="px-3 py-2 rounded-lg border border-[#EAD9D6]" />
-        <input required type="email" placeholder="Email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} className="px-3 py-2 rounded-lg border border-[#EAD9D6]" />
-        <input required type="password" placeholder="Password (8+ chars)" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} className="px-3 py-2 rounded-lg border border-[#EAD9D6]" />
-        <div className="flex gap-2">
-          <select value={form.role_id} onChange={(e) => setForm({ ...form, role_id: e.target.value })} className="flex-1 px-3 py-2 rounded-lg border border-[#EAD9D6] bg-white">
-            {roles.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
-          </select>
-          <button type="submit" className="px-4 py-2 rounded-lg bg-[#6E202A] text-white font-semibold">Add</button>
+      {!isRootAdmin ? (
+        <div className="bg-amber-50 border border-amber-200 rounded-xl p-5 text-xs text-amber-900">
+          Only Root Firebase Admin (<strong>{ROOT_ADMIN_EMAIL}</strong>) can add or remove administrator members.
         </div>
-      </form>
+      ) : (
+        <>
+          <form onSubmit={createAdmin} className="bg-white border border-[#EAD9D6] rounded-xl p-5 grid grid-cols-1 sm:grid-cols-4 gap-3 text-xs">
+            <input required placeholder="Firebase User UID" value={form.uid} onChange={(e) => setForm({ ...form, uid: e.target.value })} className="px-3 py-2 rounded-lg border border-[#EAD9D6] font-mono" />
+            <input required placeholder="Full Name" value={form.fullName} onChange={(e) => setForm({ ...form, fullName: e.target.value })} className="px-3 py-2 rounded-lg border border-[#EAD9D6]" />
+            <input required type="email" placeholder="Google Email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} className="px-3 py-2 rounded-lg border border-[#EAD9D6]" />
+            <div className="flex gap-2">
+              <select value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value as AdminMemberRecord['role'] })} className="flex-1 px-3 py-2 rounded-lg border border-[#EAD9D6] bg-white">
+                <option value="sales_manager">Sales Manager</option>
+                <option value="content_editor">Content Editor</option>
+                <option value="super_admin">Super Admin</option>
+              </select>
+              <button type="submit" className="px-4 py-2 rounded-lg bg-[#6E202A] text-white font-semibold">Add</button>
+            </div>
+          </form>
 
-      <div className="bg-white border border-[#EAD9D6] rounded-xl overflow-x-auto">
-        <table className="w-full text-xs">
-          <thead className="bg-[#FAF2F1] text-left text-[#6E202A] uppercase">
-            <tr>
-              <th className="px-4 py-3">Name</th>
-              <th className="px-4 py-3">Email</th>
-              <th className="px-4 py-3">Role</th>
-              <th className="px-4 py-3">Last Login</th>
-              <th className="px-4 py-3">Status</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-[#EFE3E1]">
-            {users.map((u) => (
-              <tr key={u.id}>
-                <td className="px-4 py-3 font-medium">{u.full_name}</td>
-                <td className="px-4 py-3">{u.email}</td>
-                <td className="px-4 py-3">{u.role_name}</td>
-                <td className="px-4 py-3 font-mono text-[#777174]">{u.last_login_at || 'Never'}</td>
-                <td className="px-4 py-3">{u.is_active ? 'Active' : 'Disabled'}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+          <div className="bg-white border border-[#EAD9D6] rounded-xl overflow-x-auto">
+            <table className="w-full text-xs">
+              <thead className="bg-[#FAF2F1] text-left text-[#6E202A] uppercase">
+                <tr>
+                  <th className="px-4 py-3">Name</th>
+                  <th className="px-4 py-3">Email</th>
+                  <th className="px-4 py-3">UID</th>
+                  <th className="px-4 py-3">Role</th>
+                  <th className="px-4 py-3 text-right">Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#EFE3E1]">
+                <tr className="bg-[#FAF2F1]/40">
+                  <td className="px-4 py-3 font-medium">Root Administrator</td>
+                  <td className="px-4 py-3">{ROOT_ADMIN_EMAIL}</td>
+                  <td className="px-4 py-3 font-mono text-[#777174]">{user?.uid || 'root'}</td>
+                  <td className="px-4 py-3 font-semibold text-[#6E202A]">super_admin (root)</td>
+                  <td className="px-4 py-3 text-right text-[#777174]">Protected</td>
+                </tr>
+                {admins.map((a) => (
+                  <tr key={a.uid}>
+                    <td className="px-4 py-3 font-medium">{a.fullName || a.email}</td>
+                    <td className="px-4 py-3">{a.email}</td>
+                    <td className="px-4 py-3 font-mono text-[#777174]">{a.uid}</td>
+                    <td className="px-4 py-3">{a.role}</td>
+                    <td className="px-4 py-3 text-right">
+                      {a.uid !== user?.uid && (
+                        <button
+                          type="button"
+                          onClick={() => void deleteAdminMemberFromFirestore(a.uid).then(() => load())}
+                          aria-label={`Remove admin ${a.email}`}
+                          className="text-rose-600"
+                        >
+                          <Trash2 className="w-3.5 h-3.5 inline" />
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
     </div>
   );
 };
 
-export const AdminSettingsAndSeoPanel: React.FC<{ apiFetch: ApiFetchFn; mode: 'settings' | 'seo' }> = ({
-  apiFetch,
-  mode,
-}) => {
-  const { refreshBootstrap } = useSite();
+export const AdminSettingsAndSeoPanel: React.FC<{ mode: 'settings' | 'seo' }> = ({ mode }) => {
+  const { data, refreshBootstrap } = useSite();
   const [settings, setSettings] = useState<Record<string, string>>({});
+  const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
+  const [errMsg, setErrMsg] = useState<string | null>(null);
 
   useEffect(() => {
-    apiFetch('/api/admin/settings')
-      .then((r) => (r.ok ? r.json() : null))
-      .then((json) => {
-        if (json?.settings) setSettings(json.settings);
-      });
-  }, [apiFetch]);
+    if (data?.settings) {
+      setSettings({ ...data.settings });
+    }
+  }, [data?.settings]);
 
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
-    const res = await apiFetch('/api/admin/settings', {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ settings }),
-    });
-    if (res.ok) {
-      setMsg('Settings updated successfully.');
+    setSaving(true);
+    setMsg(null);
+    setErrMsg(null);
+    try {
+      await saveSiteConfigToFirestore(settings);
       await refreshBootstrap();
+      setMsg('Settings permanently saved to Firebase Cloud Firestore and applied live.');
+    } catch (err) {
+      setErrMsg(err instanceof Error ? err.message : 'Unable to save settings to Firebase Firestore.');
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -203,13 +271,22 @@ export const AdminSettingsAndSeoPanel: React.FC<{ apiFetch: ApiFetchFn; mode: 's
     <form onSubmit={save} className="space-y-6">
       <div className="flex items-center justify-between">
         <h2 className="font-serif-display text-2xl font-semibold text-[#292426]">
-          {mode === 'seo' ? 'SEO, Sitemap & Structured Metadata' : 'Website & SMTP Settings'}
+          {mode === 'seo' ? 'SEO & Structured Metadata' : 'Website, Address & Export Stats Settings'}
         </h2>
-        <button type="submit" className="px-5 py-2.5 rounded-lg bg-[#6E202A] text-white text-xs font-semibold">
-          Save Settings
+        <button
+          type="submit"
+          disabled={saving}
+          className="px-5 py-2.5 rounded-lg bg-[#6E202A] text-white text-xs font-semibold disabled:opacity-60"
+        >
+          {saving ? 'Saving to Firebase...' : 'Save Settings'}
         </button>
       </div>
 
+      {errMsg && (
+        <div role="alert" className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-800 font-medium">
+          {errMsg}
+        </div>
+      )}
       {msg && <div className="p-3 rounded-lg bg-[#FAF2F1] border border-[#EAD9D6] text-xs text-[#6E202A]">{msg}</div>}
 
       {mode === 'seo' ? (
@@ -238,7 +315,7 @@ export const AdminSettingsAndSeoPanel: React.FC<{ apiFetch: ApiFetchFn; mode: 's
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 text-xs">
           <div className="bg-white border border-[#EAD9D6] rounded-xl p-5 space-y-3">
-            <h3 className="font-semibold uppercase text-[#6E202A]">General, Contact & Announcement</h3>
+            <h3 className="font-semibold uppercase text-[#6E202A]">General, Contact &amp; Company Address</h3>
             <div>
               <label className="block font-medium mb-1">Brand Title</label>
               <input value={settings.site_name || ''} onChange={(e) => setSettings({ ...settings, site_name: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-[#EAD9D6]" />
@@ -260,11 +337,11 @@ export const AdminSettingsAndSeoPanel: React.FC<{ apiFetch: ApiFetchFn; mode: 's
               <input value={settings.whatsapp_number || ''} onChange={(e) => setSettings({ ...settings, whatsapp_number: e.target.value })} placeholder="923223895306" className="w-full px-3 py-2 rounded-lg border border-[#EAD9D6]" />
             </div>
             <div>
-              <label className="block font-medium mb-1">Company & Sourcing Address</label>
+              <label className="block font-medium mb-1">Company &amp; Sourcing Address</label>
               <textarea
                 value={settings.business_address || ''}
                 onChange={(e) => setSettings({ ...settings, business_address: e.target.value })}
-                rows={2}
+                rows={3}
                 placeholder="Plot 14, Export Processing & Logistics Zone, Islamabad / Khewra Salt Range, Pakistan"
                 className="w-full px-3 py-2 rounded-lg border border-[#EAD9D6] text-sm"
               />
@@ -275,27 +352,12 @@ export const AdminSettingsAndSeoPanel: React.FC<{ apiFetch: ApiFetchFn; mode: 's
             </label>
           </div>
 
-          <div className="bg-white border border-[#EAD9D6] rounded-xl p-5 space-y-3">
-            <h3 className="font-semibold uppercase text-[#6E202A]">SMTP Email Delivery & Export Stats</h3>
-            <div>
-              <label className="block font-medium mb-1">SMTP Host</label>
-              <input value={settings.smtp_host || ''} onChange={(e) => setSettings({ ...settings, smtp_host: e.target.value })} placeholder="smtp.hostinger.com" className="w-full px-3 py-2 rounded-lg border border-[#EAD9D6]" />
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block font-medium mb-1">SMTP Port</label>
-                <input value={settings.smtp_port || '587'} onChange={(e) => setSettings({ ...settings, smtp_port: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-[#EAD9D6]" />
-              </div>
-              <div>
-                <label className="block font-medium mb-1">SMTP Username</label>
-                <input value={settings.smtp_user || ''} onChange={(e) => setSettings({ ...settings, smtp_user: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-[#EAD9D6]" />
-              </div>
-            </div>
-            <div>
-              <label className="block font-medium mb-1">SMTP Password (stored server-side only)</label>
-              <input type="password" value={settings.smtp_pass || ''} onChange={(e) => setSettings({ ...settings, smtp_pass: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-[#EAD9D6]" />
-            </div>
-            <div className="grid grid-cols-3 gap-2 pt-2">
+          <div className="bg-white border border-[#EAD9D6] rounded-xl p-5 space-y-4">
+            <h3 className="font-semibold uppercase text-[#6E202A]">Export Reach Metrics</h3>
+            <p className="text-[#777174]">
+              Displayed in the Global Export Trust Band and Certifications strip across the public website.
+            </p>
+            <div className="grid grid-cols-3 gap-3">
               <div>
                 <label className="block font-medium mb-1">Countries Stat</label>
                 <input value={settings.export_countries_stat || '40+'} onChange={(e) => setSettings({ ...settings, export_countries_stat: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-[#EAD9D6]" />
@@ -309,6 +371,12 @@ export const AdminSettingsAndSeoPanel: React.FC<{ apiFetch: ApiFetchFn; mode: 's
                 <input value={settings.experience_stat || '10+'} onChange={(e) => setSettings({ ...settings, experience_stat: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-[#EAD9D6]" />
               </div>
             </div>
+            <div className="p-4 rounded-xl bg-[#FAF2F1] border border-[#EAD9D6] space-y-1 text-[11px] text-[#6E202A]">
+              <div className="font-semibold">Real-Time Cloud Persistence Active</div>
+              <p className="text-[#777174]">
+                Changes saved here write directly to Cloud Firestore (`siteConfig/public`) and reflect immediately on your live website footer, header, and Contact page.
+              </p>
+            </div>
           </div>
         </div>
       )}
@@ -316,108 +384,96 @@ export const AdminSettingsAndSeoPanel: React.FC<{ apiFetch: ApiFetchFn; mode: 's
   );
 };
 
-export const AdminSecurityPanel: React.FC<{ apiFetch: ApiFetchFn }> = ({ apiFetch }) => {
-  const [logs, setLogs] = useState<any[]>([]);
-  const [installLocked, setInstallLocked] = useState(true);
-  const [pwForm, setPwForm] = useState({ currentPassword: '', newPassword: '' });
+export const AdminSecurityPanel: React.FC = () => {
+  const { data, refreshBootstrap } = useSite();
+  const { isRootAdmin, user } = useFirebase();
+  const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
-
-  const load = useCallback(async () => {
-    const res = await apiFetch('/api/admin/security/logs');
-    if (res.ok) {
-      const json = await res.json();
-      setLogs(json.logs || []);
-      setInstallLocked(Boolean(json.installLocked));
-    }
-  }, [apiFetch]);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
+  const [errMsg, setErrMsg] = useState<string | null>(null);
 
   const downloadBackup = async () => {
-    const res = await apiFetch('/api/admin/security/backup');
-    if (res.ok) {
-      const blob = await res.blob();
+    setBusy(true);
+    setMsg(null);
+    setErrMsg(null);
+    try {
+      const backup = await exportFullFirestoreBackup(isRootAdmin);
+      const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `theraya-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      a.download = `theraya-firestore-backup-${new Date().toISOString().slice(0, 10)}.json`;
       a.click();
       URL.revokeObjectURL(url);
+      setMsg('Full Cloud Firestore backup exported.');
+    } catch (err) {
+      setErrMsg(err instanceof Error ? err.message : 'Backup export failed.');
+    } finally {
+      setBusy(false);
     }
   };
 
-  const changePassword = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const res = await apiFetch('/api/auth/change-password', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(pwForm),
-    });
-    const json = await res.json();
-    setMsg(res.ok ? 'Password updated.' : json.error || 'Failed to update password.');
-    if (res.ok) setPwForm({ currentPassword: '', newPassword: '' });
+  const handleReseed = async () => {
+    setBusy(true);
+    setMsg(null);
+    setErrMsg(null);
+    try {
+      const res = await seedAllDefaultsToFirestore(true);
+      await refreshBootstrap();
+      setMsg(
+        `Seeded Cloud Firestore (${res.counts.categories} categories, ${res.counts.products} products, ${res.counts.blogPosts} articles, ${res.counts.cmsPages} CMS pages).`
+      );
+    } catch (err) {
+      setErrMsg(err instanceof Error ? err.message : 'Failed to seed defaults.');
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (
     <div className="space-y-6">
-      <h2 className="font-serif-display text-2xl font-semibold text-[#292426]">Security, Activity Logs & Backups</h2>
+      <h2 className="font-serif-display text-2xl font-semibold text-[#292426]">Cloud Firestore Backups &amp; Diagnostics</h2>
+      {errMsg && <div role="alert" className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-800">{errMsg}</div>}
       {msg && <div className="p-3 rounded-lg bg-[#FAF2F1] border border-[#EAD9D6] text-xs text-[#6E202A]">{msg}</div>}
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 text-xs">
         <div className="bg-white border border-[#EAD9D6] rounded-xl p-5 space-y-4">
           <div className="flex items-center gap-2 font-semibold text-[#6E202A]">
-            <Shield className="w-4 h-4" /> Backup & Installer Lock
+            <Shield className="w-4 h-4" /> Firestore Backup &amp; Catalog Seed
           </div>
+          <p className="text-[#777174]">
+            Export a full JSON snapshot of all live Cloud Firestore collections or re-seed default THE RAYA product &amp; CMS records.
+          </p>
           <div className="flex flex-wrap gap-3">
-            <button type="button" onClick={() => void downloadBackup()} className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#6E202A] text-white font-semibold">
-              <Download className="w-4 h-4" /> Download Full JSON Backup
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void downloadBackup()}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#6E202A] text-white font-semibold disabled:opacity-60"
+            >
+              <Download className="w-4 h-4" /> Download Firestore JSON Backup
             </button>
-            {installLocked && (
-              <button
-                type="button"
-                onClick={() => apiFetch('/api/install/unlock', { method: 'POST' }).then(() => load())}
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-[#EAD9D6]"
-              >
-                <Unlock className="w-4 h-4" /> Unlock Setup Wizard
-              </button>
-            )}
-          </div>
-          <div className="text-[#777174] flex items-center gap-1.5">
-            <Lock className="w-3.5 h-3.5" /> Installer Status: <strong>{installLocked ? 'Locked & Protected' : 'Unlocked'}</strong>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void handleReseed()}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-[#EAD9D6] text-[#6E202A] font-semibold hover:bg-[#FAF2F1] disabled:opacity-60"
+            >
+              <Database className="w-4 h-4" /> Seed / Restore Default Catalog
+            </button>
           </div>
         </div>
 
-        <form onSubmit={changePassword} className="bg-white border border-[#EAD9D6] rounded-xl p-5 space-y-3">
-          <div className="font-semibold text-[#6E202A]">Change Your Password</div>
-          <input type="password" required placeholder="Current Password" value={pwForm.currentPassword} onChange={(e) => setPwForm({ ...pwForm, currentPassword: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-[#EAD9D6]" />
-          <input type="password" required placeholder="New Password (8+ chars, letters & numbers)" value={pwForm.newPassword} onChange={(e) => setPwForm({ ...pwForm, newPassword: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-[#EAD9D6]" />
-          <button type="submit" className="px-4 py-2 rounded-lg bg-[#292426] text-white font-semibold">Update Password</button>
-        </form>
-      </div>
-
-      <div className="bg-white border border-[#EAD9D6] rounded-xl overflow-x-auto">
-        <table className="w-full text-xs">
-          <thead className="bg-[#FAF2F1] text-left text-[#6E202A] uppercase">
-            <tr>
-              <th className="px-4 py-3">Timestamp</th>
-              <th className="px-4 py-3">Actor</th>
-              <th className="px-4 py-3">Action</th>
-              <th className="px-4 py-3">Details</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-[#EFE3E1]">
-            {logs.map((l) => (
-              <tr key={l.id}>
-                <td className="px-4 py-2.5 font-mono text-[#777174] tabular-nums">{l.created_at}</td>
-                <td className="px-4 py-2.5">{l.user_email || 'Public'}</td>
-                <td className="px-4 py-2.5 font-medium">{l.action}</td>
-                <td className="px-4 py-2.5 text-[#777174]">{l.details}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <div className="bg-white border border-[#EAD9D6] rounded-xl p-5 space-y-3">
+          <div className="font-semibold text-[#6E202A]">Live Firebase Session &amp; Collection Diagnostics</div>
+          <div className="space-y-1.5 text-[#777174]">
+            <div><strong>Active Admin:</strong> {user?.email || 'Not signed in'}</div>
+            <div><strong>Role Scope:</strong> {isRootAdmin ? 'Root Firebase Admin' : 'Delegated Firebase Admin'}</div>
+            <div><strong>Loaded Categories:</strong> {data?.categories?.length || 0}</div>
+            <div><strong>Loaded Products:</strong> {data?.products?.length || 0}</div>
+            <div><strong>Loaded Blog Articles:</strong> {data?.blogPosts?.length || 0}</div>
+            <div><strong>Loaded Destinations:</strong> {data?.destinations?.length || 0}</div>
+          </div>
+        </div>
       </div>
     </div>
   );

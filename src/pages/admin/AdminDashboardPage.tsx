@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Award,
@@ -24,7 +24,7 @@ import {
   X,
 } from 'lucide-react';
 import { OfficialLogo } from '../../components/OfficialLogo';
-import type { AdminUser } from '../../types/raya';
+import { useFirebase, type CloudInquiry } from '../../context/FirebaseContext';
 import { AdminAuthScreen } from './AdminAuthScreen';
 import {
   AdminExportPanel,
@@ -71,108 +71,51 @@ interface NavTabDef {
   id: AdminTabId;
   label: string;
   group: 'Operations' | 'CMS & Design' | 'System';
-  permission: string;
   icon: React.ComponentType<{ className?: string }>;
 }
 
 const ADMIN_TABS: NavTabDef[] = [
-  { id: 'overview', label: 'Dashboard', group: 'Operations', permission: 'dashboard.view', icon: BarChart3 },
-  { id: 'inquiries', label: 'Inquiries & CRM', group: 'Operations', permission: 'inquiries.manage', icon: Inbox },
-  { id: 'quotations', label: 'Quotations & PDF', group: 'Operations', permission: 'quotations.manage', icon: FileSpreadsheet },
-  { id: 'products', label: 'Products & Catalog', group: 'Operations', permission: 'products.manage', icon: Package },
-  { id: 'export', label: 'Export & Packaging', group: 'Operations', permission: 'export.manage', icon: Globe },
-  { id: 'builder', label: 'Page Builder', group: 'CMS & Design', permission: 'cms.manage', icon: LayoutGrid },
-  { id: 'content', label: 'Content & Pages', group: 'CMS & Design', permission: 'cms.manage', icon: FileText },
-  { id: 'design', label: 'Design Customizer', group: 'CMS & Design', permission: 'design.manage', icon: Palette },
-  { id: 'blog', label: 'Blog & Articles', group: 'CMS & Design', permission: 'blog.manage', icon: FileCheck2 },
-  { id: 'media', label: 'Media Library', group: 'CMS & Design', permission: 'media.manage', icon: ImageIcon },
-  { id: 'certifications', label: 'Certifications', group: 'CMS & Design', permission: 'certifications.manage', icon: Award },
-  { id: 'newsletter', label: 'Newsletter', group: 'System', permission: 'newsletter.manage', icon: Mail },
-  { id: 'users', label: 'Users & Roles', group: 'System', permission: 'users.manage', icon: Users },
-  { id: 'settings', label: 'Site & SMTP', group: 'System', permission: 'settings.manage', icon: Settings },
-  { id: 'seo', label: 'SEO & Sitemap', group: 'System', permission: 'settings.manage', icon: Search },
-  { id: 'firebase', label: 'Cloud Sync (Firebase)', group: 'System', permission: 'settings.manage', icon: Cloud },
-  { id: 'security', label: 'Security & Backups', group: 'System', permission: 'security.manage', icon: Shield },
+  { id: 'overview', label: 'Dashboard', group: 'Operations', icon: BarChart3 },
+  { id: 'inquiries', label: 'Inquiries & CRM', group: 'Operations', icon: Inbox },
+  { id: 'quotations', label: 'Quotations & PDF', group: 'Operations', icon: FileSpreadsheet },
+  { id: 'products', label: 'Products & Catalog', group: 'Operations', icon: Package },
+  { id: 'export', label: 'Export & Packaging', group: 'Operations', icon: Globe },
+  { id: 'builder', label: 'Page Builder', group: 'CMS & Design', icon: LayoutGrid },
+  { id: 'content', label: 'Content & Pages', group: 'CMS & Design', icon: FileText },
+  { id: 'design', label: 'Design Customizer', group: 'CMS & Design', icon: Palette },
+  { id: 'blog', label: 'Blog & Articles', group: 'CMS & Design', icon: FileCheck2 },
+  { id: 'media', label: 'Media Library', group: 'CMS & Design', icon: ImageIcon },
+  { id: 'certifications', label: 'Certifications', group: 'CMS & Design', icon: Award },
+  { id: 'newsletter', label: 'Trade Leads', group: 'System', icon: Mail },
+  { id: 'users', label: 'Admin Roles', group: 'System', icon: Users },
+  { id: 'settings', label: 'Site Settings', group: 'System', icon: Settings },
+  { id: 'seo', label: 'SEO & Metadata', group: 'System', icon: Search },
+  { id: 'firebase', label: 'Firebase Sync', group: 'System', icon: Cloud },
+  { id: 'security', label: 'Backups & Seed', group: 'System', icon: Shield },
 ];
 
 export const AdminDashboardPage: React.FC = () => {
-  // Keep admin token strictly in React memory (never persisted in localStorage/sessionStorage)
-  const [token, setToken] = useState<string | null>(null);
-  const [user, setUser] = useState<AdminUser | null>(null);
-  const [needsSetup, setNeedsSetup] = useState(false);
-  const [suggestedAdminEmail, setSuggestedAdminEmail] = useState<string | undefined>(undefined);
-  const [checkingAuth, setCheckingAuth] = useState(true);
+  const { user, authReady, isFirebaseAdmin, isRootAdmin, signOutFirebase } = useFirebase();
   const [activeTab, setActiveTab] = useState<AdminTabId>('overview');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [prefillInquiry, setPrefillInquiry] = useState<any | null>(null);
+  const [prefillInquiry, setPrefillInquiry] = useState<CloudInquiry | null>(null);
 
   useEffect(() => {
     document.title = 'Admin Dashboard | THE RAYA';
-    fetch('/api/auth/status')
-      .then((r) => (r.ok ? r.json() : null))
-      .then((json) => {
-        if (json) {
-          setNeedsSetup(Boolean(json.needsSetup));
-          if (json.suggestedAdminEmail) {
-            setSuggestedAdminEmail(json.suggestedAdminEmail);
-          }
-        }
-      })
-      .catch(() => undefined)
-      .finally(() => setCheckingAuth(false));
   }, []);
 
-  const apiFetch = useCallback(
-    async (url: string, init: RequestInit = {}) => {
-      const headers = new Headers(init.headers || {});
-      if (token) headers.set('Authorization', `Bearer ${token}`);
-      const res = await fetch(url, { ...init, headers });
-      if (res.status === 401) {
-        setToken(null);
-        setUser(null);
-      }
-      return res;
-    },
-    [token]
-  );
-
-  const handleLogout = async () => {
-    if (token) {
-      await fetch('/api/auth/logout', {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${token}` },
-      }).catch(() => undefined);
-    }
-    setToken(null);
-    setUser(null);
-  };
-
-  if (checkingAuth) {
+  if (!authReady) {
     return (
       <div className="min-h-screen bg-[#FAF2F1] flex items-center justify-center text-sm text-[#777174]">
-        Checking administrator session...
+        Checking Firebase Admin session...
       </div>
     );
   }
 
-  if (!token || !user) {
-    return (
-      <AdminAuthScreen
-        needsSetup={needsSetup}
-        suggestedEmail={suggestedAdminEmail}
-        onAuthenticated={(newToken, authUser) => {
-          setToken(newToken);
-          setUser(authUser);
-          setNeedsSetup(false);
-        }}
-      />
-    );
+  if (!user || !isFirebaseAdmin) {
+    return <AdminAuthScreen />;
   }
 
-  const hasPermission = (perm: string) =>
-    user.permissions.includes('*') || user.permissions.includes(perm);
-
-  const allowedTabs = ADMIN_TABS.filter((t) => hasPermission(t.permission));
   const groups: Array<'Operations' | 'CMS & Design' | 'System'> = ['Operations', 'CMS & Design', 'System'];
 
   const renderSidebarContent = () => (
@@ -193,7 +136,7 @@ export const AdminDashboardPage: React.FC = () => {
 
       <nav className="flex-1 overflow-y-auto p-3 space-y-3.5" aria-label="Admin Navigation">
         {groups.map((grp) => {
-          const items = allowedTabs.filter((t) => t.group === grp);
+          const items = ADMIN_TABS.filter((t) => t.group === grp);
           if (items.length === 0) return null;
           return (
             <div key={grp} className="space-y-0.5">
@@ -229,12 +172,14 @@ export const AdminDashboardPage: React.FC = () => {
 
       <div className="p-4 border-t border-[#EFE3E1] space-y-3 text-xs">
         <div className="bg-[#FAF2F1] rounded-lg p-3">
-          <div className="font-semibold text-[#292426] truncate">{user.fullName}</div>
-          <div className="text-[11px] text-[#777174] truncate">{user.roleName}</div>
+          <div className="font-semibold text-[#292426] truncate">{user.displayName || user.email}</div>
+          <div className="text-[11px] text-[#777174] truncate">
+            {isRootAdmin ? 'Root Firebase Admin' : 'Firebase Admin'}
+          </div>
         </div>
         <button
           type="button"
-          onClick={() => void handleLogout()}
+          onClick={() => void signOutFirebase()}
           className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 rounded-lg border border-[#EAD9D6] text-[#6E202A] font-medium hover:bg-[#FAF2F1]"
         >
           <LogOut className="w-3.5 h-3.5" /> Sign Out
@@ -299,14 +244,10 @@ export const AdminDashboardPage: React.FC = () => {
 
         <main className="flex-1 p-4 sm:p-8 max-w-7xl w-full mx-auto">
           {activeTab === 'overview' && (
-            <AdminOverviewPanel
-              apiFetch={apiFetch}
-              onNavigate={(tab) => setActiveTab(tab as AdminTabId)}
-            />
+            <AdminOverviewPanel onNavigate={(tab) => setActiveTab(tab as AdminTabId)} />
           )}
           {activeTab === 'inquiries' && (
             <AdminInquiriesPanel
-              apiFetch={apiFetch}
               onCreateQuoteFromInquiry={(inq) => {
                 setPrefillInquiry(inq);
                 setActiveTab('quotations');
@@ -315,25 +256,24 @@ export const AdminDashboardPage: React.FC = () => {
           )}
           {activeTab === 'quotations' && (
             <AdminQuotationsPanel
-              apiFetch={apiFetch}
               prefillInquiry={prefillInquiry}
               onClearPrefill={() => setPrefillInquiry(null)}
             />
           )}
-          {activeTab === 'products' && <AdminProductsPanel apiFetch={apiFetch} />}
-          {activeTab === 'export' && <AdminExportPanel apiFetch={apiFetch} />}
-          {activeTab === 'builder' && <AdminContentBuilderPanel apiFetch={apiFetch} mode="builder" />}
-          {activeTab === 'content' && <AdminContentBuilderPanel apiFetch={apiFetch} mode="content" />}
-          {activeTab === 'design' && <AdminDesignCustomizerPanel apiFetch={apiFetch} />}
-          {activeTab === 'blog' && <AdminBlogPanel apiFetch={apiFetch} />}
-          {activeTab === 'media' && <AdminMediaPanel apiFetch={apiFetch} token={token} />}
-          {activeTab === 'certifications' && <AdminCertificationsPanel apiFetch={apiFetch} token={token} />}
-          {activeTab === 'newsletter' && <AdminNewsletterPanel apiFetch={apiFetch} />}
-          {activeTab === 'users' && <AdminUsersPanel apiFetch={apiFetch} />}
-          {activeTab === 'settings' && <AdminSettingsAndSeoPanel apiFetch={apiFetch} mode="settings" />}
-          {activeTab === 'seo' && <AdminSettingsAndSeoPanel apiFetch={apiFetch} mode="seo" />}
+          {activeTab === 'products' && <AdminProductsPanel />}
+          {activeTab === 'export' && <AdminExportPanel />}
+          {activeTab === 'builder' && <AdminContentBuilderPanel mode="builder" />}
+          {activeTab === 'content' && <AdminContentBuilderPanel mode="content" />}
+          {activeTab === 'design' && <AdminDesignCustomizerPanel />}
+          {activeTab === 'blog' && <AdminBlogPanel />}
+          {activeTab === 'media' && <AdminMediaPanel />}
+          {activeTab === 'certifications' && <AdminCertificationsPanel />}
+          {activeTab === 'newsletter' && <AdminNewsletterPanel />}
+          {activeTab === 'users' && <AdminUsersPanel />}
+          {activeTab === 'settings' && <AdminSettingsAndSeoPanel mode="settings" />}
+          {activeTab === 'seo' && <AdminSettingsAndSeoPanel mode="seo" />}
           {activeTab === 'firebase' && <AdminFirebasePanel />}
-          {activeTab === 'security' && <AdminSecurityPanel apiFetch={apiFetch} />}
+          {activeTab === 'security' && <AdminSecurityPanel />}
         </main>
       </div>
     </div>

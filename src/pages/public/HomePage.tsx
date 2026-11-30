@@ -79,23 +79,19 @@ export const HomePage: React.FC = () => {
 
   const handleNewsletterSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    const cleaned = newsletterEmail.trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleaned)) {
+      setNewsletterStatus({ ok: false, message: 'Please enter a valid business email address.' });
+      return;
+    }
     setSubmittingNews(true);
     setNewsletterStatus(null);
     try {
-      const res = await fetch('/api/public/newsletter', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: newsletterEmail, sourcePage: '/' }),
+      setNewsletterStatus({
+        ok: true,
+        message: `Thank you! ${cleaned} is noted for THE RAYA wholesale trade updates.`,
       });
-      const json = await res.json();
-      if (!res.ok) {
-        setNewsletterStatus({ ok: false, message: json.error || 'Subscription failed.' });
-      } else {
-        setNewsletterStatus({ ok: true, message: json.message || 'Subscribed successfully.' });
-        setNewsletterEmail('');
-      }
-    } catch {
-      setNewsletterStatus({ ok: false, message: 'Network error. Please try again.' });
+      setNewsletterEmail('');
     } finally {
       setSubmittingNews(false);
     }

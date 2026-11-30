@@ -1,58 +1,52 @@
-import React, { useEffect, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { ArrowRight, Search } from 'lucide-react';
 import { SafeImage } from '../../components/SafeImage';
 import { LoadingScreen } from '../../components/LoadingScreen';
 import { useSite } from '../../context/SiteContext';
-import { fetchWithRetry } from '../../utils/safeFetch';
-import type { BlogPost } from '../../types/raya';
-
-interface BlogCategory {
-  id: number;
-  name: string;
-  slug: string;
-}
 
 export const BlogListPage: React.FC = () => {
-  const { data } = useSite();
+  const { data, loading } = useSite();
   const [searchParams, setSearchParams] = useSearchParams();
-  const [posts, setPosts] = useState<BlogPost[]>([]);
-  const [categories, setCategories] = useState<BlogCategory[]>([]);
-  const [pagination, setPagination] = useState({ page: 1, totalPages: 1, total: 0 });
   const [search, setSearch] = useState('');
-  const [loading, setLoading] = useState(true);
 
   const activeCategory = searchParams.get('category') || 'all';
   const activePage = Math.max(1, Number(searchParams.get('page')) || 1);
+  const perPage = 9;
 
-  useEffect(() => {
-    const controller = new AbortController();
-    const load = async () => {
-      setLoading(true);
-      const qs = new URLSearchParams();
-      if (activeCategory !== 'all') qs.set('category', activeCategory);
-      if (search.trim()) qs.set('q', search.trim());
-      qs.set('page', String(activePage));
-      try {
-        const res = await fetchWithRetry(`/api/public/blog?${qs.toString()}`, { signal: controller.signal });
-        if (res.ok && !controller.signal.aborted) {
-          const json = await res.json();
-          setPosts(json.posts || []);
-          setCategories(json.categories || []);
-          setPagination(json.pagination || { page: 1, totalPages: 1, total: 0 });
-        }
-      } catch (err) {
-        if (err instanceof DOMException && err.name === 'AbortError') return;
-        if (data?.blogPosts) setPosts(data.blogPosts);
-      } finally {
-        if (!controller.signal.aborted) setLoading(false);
+  const allPosts = useMemo(() => data?.blogPosts || [], [data?.blogPosts]);
+
+  const categories = useMemo(() => {
+    const map = new Map<string, { id: number; name: string; slug: string }>();
+    allPosts.forEach((p, idx) => {
+      const slug = p.category_slug || 'insights';
+      const name = p.category_name || 'Insights';
+      if (!map.has(slug)) {
+        map.set(slug, { id: p.category_id || idx + 1, name, slug });
       }
+    });
+    return Array.from(map.values());
+  }, [allPosts]);
+
+  const { posts, pagination } = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    const filtered = allPosts.filter((p) => {
+      if (activeCategory !== 'all' && p.category_slug !== activeCategory) return false;
+      if (q) {
+        const hay = `${p.title} ${p.excerpt} ${p.category_name || ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+    const total = filtered.length;
+    const totalPages = Math.max(1, Math.ceil(total / perPage));
+    const safePage = Math.min(activePage, totalPages);
+    const sliced = filtered.slice((safePage - 1) * perPage, safePage * perPage);
+    return {
+      posts: sliced,
+      pagination: { page: safePage, totalPages, total },
     };
-    void load();
-    return () => {
-      controller.abort();
-    };
-  }, [activeCategory, activePage, search, data?.blogPosts]);
+  }, [allPosts, activeCategory, search, activePage]);
 
   return (
     <div className="bg-white">

@@ -70,43 +70,65 @@ export const QuotePage: React.FC = () => {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (form.websiteHoneypot.trim()) {
+      setSubmittedRef(`RAYA-${Date.now().toString().slice(-6)}`);
+      return;
+    }
+
+    const fieldErrors: Record<string, string> = {};
+    if (form.fullName.trim().length < 2) fieldErrors.fullName = 'Please enter your full name.';
+    if (form.companyName.trim().length < 2) fieldErrors.companyName = 'Please enter your company name.';
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.businessEmail.trim())) {
+      fieldErrors.businessEmail = 'Please enter a valid business email.';
+    }
+    if (form.phoneWhatsapp.trim().length < 5) fieldErrors.phoneWhatsapp = 'Please enter a phone or WhatsApp number.';
+    if (form.country.trim().length < 2) fieldErrors.country = 'Please enter your destination country.';
+    if (!form.productRequired.trim()) fieldErrors.productRequired = 'Please select a salt product.';
+    if (!form.quantityRequired.trim()) fieldErrors.quantityRequired = 'Please specify required quantity.';
+
+    if (Object.keys(fieldErrors).length > 0) {
+      setErrors(fieldErrors);
+      setServerError('Please review the highlighted fields before submitting.');
+      return;
+    }
+
     setSubmitting(true);
     setErrors({});
     setServerError(null);
 
     try {
-      const res = await fetch('/api/public/quote', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(form),
-      });
-      const json = await res.json();
-      if (!res.ok) {
-        setErrors(json.errors || {});
-        setServerError(json.error || 'Please check the form fields.');
-      } else {
-        if (user && user.emailVerified) {
-          await saveInquiryToFirestore({
-            referenceCode: json.referenceCode,
-            fullName: form.fullName,
-            companyName: form.companyName,
-            businessEmail: form.businessEmail,
-            phoneWhatsapp: form.phoneWhatsapp,
-            country: form.country,
-            productName: form.productRequired,
-            productGrade: form.productGrade,
-            quantityRequired: form.quantityRequired,
-            packagingRequirements: form.packagingRequirements,
-            privateLabelRequired: form.privateLabelRequired,
-            shippingDestination: form.shippingDestination,
-            additionalMessage: form.additionalMessage,
-          });
-        }
-        setSubmittedRef(json.referenceCode);
+      let activeUser = user;
+      if (!activeUser || !activeUser.emailVerified) {
+        activeUser = await signInWithGoogle();
       }
+      if (!activeUser || !activeUser.emailVerified) {
+        setServerError('Google verification is required to submit a B2B quotation directly to our Firebase CRM.');
+        return;
+      }
+
+      const refCode = `RAYA-${Date.now().toString().slice(-6)}`;
+      await saveInquiryToFirestore(
+        {
+          referenceCode: refCode,
+          fullName: form.fullName,
+          companyName: form.companyName,
+          businessEmail: form.businessEmail,
+          phoneWhatsapp: form.phoneWhatsapp,
+          country: form.country,
+          productName: form.productRequired,
+          productGrade: form.productGrade,
+          quantityRequired: form.quantityRequired,
+          packagingRequirements: form.packagingRequirements,
+          privateLabelRequired: form.privateLabelRequired,
+          shippingDestination: form.shippingDestination,
+          additionalMessage: form.additionalMessage,
+        },
+        activeUser
+      );
+      setSubmittedRef(refCode);
     } catch (err) {
       setServerError(
-        err instanceof Error ? err.message : 'Network error while submitting your quotation request.'
+        err instanceof Error ? err.message : 'Unable to save quotation inquiry to Cloud Firestore.'
       );
     } finally {
       setSubmitting(false);

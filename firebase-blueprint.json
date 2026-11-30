@@ -7,6 +7,7 @@
       "properties": {
         "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "fullName": { "type": "string", "maxLength": 120 },
         "role": { "type": "string", "enum": ["super_admin", "sales_manager", "content_editor"] },
         "createdAt": { "type": "string", "format": "date-time" }
       },
@@ -38,6 +39,21 @@
       },
       "required": ["uid", "email", "updatedAt"]
     },
+    "ProductCategory": {
+      "title": "ProductCategory",
+      "description": "Product category record stored in Firestore.",
+      "type": "object",
+      "properties": {
+        "slug": { "type": "string", "minLength": 2, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "description": { "type": "string", "maxLength": 500 },
+        "imageUrl": { "type": "string", "maxLength": 400 },
+        "sortOrder": { "type": "integer" },
+        "isActive": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["slug", "name", "isActive", "updatedAt"]
+    },
     "Product": {
       "title": "Product",
       "description": "Himalayan Pink Salt export product catalog record.",
@@ -46,11 +62,21 @@
         "slug": { "type": "string", "minLength": 2, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "name": { "type": "string", "minLength": 2, "maxLength": 160 },
         "categorySlug": { "type": "string", "maxLength": 80 },
-        "shortDescription": { "type": "string", "maxLength": 500 },
+        "categoryName": { "type": "string", "maxLength": 120 },
+        "shortDescription": { "type": "string", "maxLength": 600 },
+        "fullDescription": { "type": "string", "maxLength": 5000 },
         "moq": { "type": "string", "maxLength": 120 },
         "origin": { "type": "string", "maxLength": 160 },
-        "primaryImage": { "type": "string", "maxLength": 300 },
+        "primaryImage": { "type": "string", "maxLength": 400 },
+        "gallery": { "type": "array" },
+        "grades": { "type": "array" },
+        "packagingOptions": { "type": "array" },
+        "applications": { "type": "array" },
+        "specifications": { "type": "array" },
+        "seoTitle": { "type": "string", "maxLength": 160 },
+        "seoDescription": { "type": "string", "maxLength": 400 },
         "isPublished": { "type": "boolean" },
+        "featured": { "type": "boolean" },
         "sortOrder": { "type": "integer" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -94,6 +120,9 @@
         "currency": { "type": "string", "minLength": 3, "maxLength": 10 },
         "incoterms": { "type": "string", "maxLength": 80 },
         "totalAmount": { "type": "number" },
+        "items": { "type": "array" },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "validUntil": { "type": "string", "maxLength": 40 },
         "status": { "type": "string", "enum": ["Draft", "Sent", "Revised", "Accepted", "Expired"] },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
@@ -108,11 +137,164 @@
         "slug": { "type": "string", "minLength": 2, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "title": { "type": "string", "minLength": 2, "maxLength": 200 },
         "excerpt": { "type": "string", "maxLength": 600 },
+        "content": { "type": "string", "maxLength": 20000 },
+        "featuredImage": { "type": "string", "maxLength": 400 },
         "authorName": { "type": "string", "maxLength": 100 },
+        "categoryName": { "type": "string", "maxLength": 100 },
+        "categorySlug": { "type": "string", "maxLength": 80 },
+        "seoTitle": { "type": "string", "maxLength": 160 },
+        "seoDescription": { "type": "string", "maxLength": 400 },
         "status": { "type": "string", "enum": ["draft", "published", "scheduled"] },
+        "publishedAt": { "type": "string", "maxLength": 40 },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["slug", "title", "status", "updatedAt"]
+    },
+    "Certification": {
+      "title": "Certification",
+      "description": "Export quality & compliance certification record.",
+      "type": "object",
+      "properties": {
+        "slug": { "type": "string", "minLength": 2, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "issuingOrganization": { "type": "string", "maxLength": 160 },
+        "certificateNumber": { "type": "string", "maxLength": 100 },
+        "issueDate": { "type": "string", "maxLength": 40 },
+        "expiryDate": { "type": "string", "maxLength": 40 },
+        "fileUrl": { "type": "string", "maxLength": 400 },
+        "docType": { "type": "string", "maxLength": 60 },
+        "isVerified": { "type": "boolean" },
+        "isPublished": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["slug", "title", "isPublished", "updatedAt"]
+    },
+    "Testimonial": {
+      "title": "Testimonial",
+      "description": "Buyer testimonial record.",
+      "type": "object",
+      "properties": {
+        "slug": { "type": "string", "minLength": 2, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "customerName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "companyName": { "type": "string", "maxLength": 140 },
+        "country": { "type": "string", "maxLength": 100 },
+        "quoteText": { "type": "string", "minLength": 5, "maxLength": 1000 },
+        "rating": { "type": "integer" },
+        "isSample": { "type": "boolean" },
+        "isPublished": { "type": "boolean" },
+        "sortOrder": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["slug", "customerName", "quoteText", "isPublished", "updatedAt"]
+    },
+    "ExportDestination": {
+      "title": "ExportDestination",
+      "description": "Global export lane destination record.",
+      "type": "object",
+      "properties": {
+        "slug": { "type": "string", "minLength": 2, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "countryName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "countryCode": { "type": "string", "minLength": 2, "maxLength": 10 },
+        "region": { "type": "string", "maxLength": 80 },
+        "shippingMethods": { "type": "string", "maxLength": 160 },
+        "transitTimeDays": { "type": "string", "maxLength": 60 },
+        "minOrderVolume": { "type": "string", "maxLength": 100 },
+        "notes": { "type": "string", "maxLength": 400 },
+        "mapX": { "type": "number" },
+        "mapY": { "type": "number" },
+        "isActive": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["slug", "countryName", "countryCode", "isActive", "updatedAt"]
+    },
+    "PackagingOption": {
+      "title": "PackagingOption",
+      "description": "Bulk & private-label packaging option.",
+      "type": "object",
+      "properties": {
+        "slug": { "type": "string", "minLength": 2, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "categoryType": { "type": "string", "maxLength": 80 },
+        "sizesAvailable": { "type": "string", "maxLength": 200 },
+        "material": { "type": "string", "maxLength": 160 },
+        "privateLabelSupported": { "type": "boolean" },
+        "moq": { "type": "string", "maxLength": 120 },
+        "description": { "type": "string", "maxLength": 500 },
+        "imageUrl": { "type": "string", "maxLength": 400 },
+        "isActive": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["slug", "name", "isActive", "updatedAt"]
+    },
+    "CmsPage": {
+      "title": "CmsPage",
+      "description": "Dynamic CMS content page (About, Why Pink Salt, FAQ, Policies).",
+      "type": "object",
+      "properties": {
+        "slug": { "type": "string", "minLength": 2, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "pageTitle": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "seoTitle": { "type": "string", "maxLength": 160 },
+        "seoDescription": { "type": "string", "maxLength": 400 },
+        "content": { "type": "object" },
+        "isPublic": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["slug", "pageTitle", "content", "isPublic", "updatedAt"]
+    },
+    "PageSection": {
+      "title": "PageSection",
+      "description": "Homepage modular page builder section.",
+      "type": "object",
+      "properties": {
+        "sectionKey": { "type": "string", "minLength": 2, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "pageSlug": { "type": "string", "maxLength": 80 },
+        "sectionType": { "type": "string", "maxLength": 80 },
+        "title": { "type": "string", "maxLength": 200 },
+        "subtitle": { "type": "string", "maxLength": 500 },
+        "content": { "type": "object" },
+        "layoutVariant": { "type": "string", "maxLength": 60 },
+        "sortOrder": { "type": "integer" },
+        "isEnabled": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["sectionKey", "isEnabled", "sortOrder", "updatedAt"]
+    },
+    "DesignSettings": {
+      "title": "DesignSettings",
+      "description": "Brand theme tokens and typography settings.",
+      "type": "object",
+      "properties": {
+        "primaryColor": { "type": "string", "maxLength": 30 },
+        "secondaryColor": { "type": "string", "maxLength": 30 },
+        "accentPink": { "type": "string", "maxLength": 30 },
+        "blushSurface": { "type": "string", "maxLength": 30 },
+        "canvasBg": { "type": "string", "maxLength": 30 },
+        "textCharcoal": { "type": "string", "maxLength": 30 },
+        "mutedText": { "type": "string", "maxLength": 30 },
+        "headingFont": { "type": "string", "maxLength": 80 },
+        "bodyFont": { "type": "string", "maxLength": 80 },
+        "headingScale": { "type": "string", "enum": ["compact", "standard", "editorial"] },
+        "sectionSpacing": { "type": "string", "enum": ["compact", "comfortable", "airy"] },
+        "containerWidth": { "type": "string", "maxLength": 30 },
+        "buttonRadius": { "type": "string", "maxLength": 30 },
+        "cardBorderStyle": { "type": "string", "enum": ["hairline", "soft-shadow"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["primaryColor", "updatedAt"]
+    },
+    "MediaItem": {
+      "title": "MediaItem",
+      "description": "Admin media asset library item.",
+      "type": "object",
+      "properties": {
+        "slug": { "type": "string", "minLength": 2, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "fileUrl": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "folder": { "type": "string", "maxLength": 40 },
+        "mimeType": { "type": "string", "maxLength": 80 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["slug", "title", "fileUrl", "updatedAt"]
     },
     "SiteConfig": {
       "title": "SiteConfig",
@@ -124,6 +306,14 @@
         "contactEmail": { "type": "string", "maxLength": 160 },
         "contactPhone": { "type": "string", "maxLength": 60 },
         "whatsappNumber": { "type": "string", "maxLength": 40 },
+        "businessAddress": { "type": "string", "maxLength": 500 },
+        "seoDefaultTitle": { "type": "string", "maxLength": 160 },
+        "seoDefaultDescription": { "type": "string", "maxLength": 400 },
+        "analyticsId": { "type": "string", "maxLength": 60 },
+        "exportCountriesStat": { "type": "string", "maxLength": 30 },
+        "satisfactionStat": { "type": "string", "maxLength": 30 },
+        "experienceYearsStat": { "type": "string", "maxLength": 30 },
+        "maintenanceMode": { "type": "boolean" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["siteName", "updatedAt"]
@@ -142,9 +332,13 @@
       "schema": { "$ref": "#/entities/UserPrivateInfo" },
       "description": "Isolated PII subcollection restricted to account owner and admins."
     },
+    "/categories/{categoryId}": {
+      "schema": { "$ref": "#/entities/ProductCategory" },
+      "description": "Product categories managed by admins."
+    },
     "/products/{productId}": {
       "schema": { "$ref": "#/entities/Product" },
-      "description": "Public export catalog mirror managed by admins."
+      "description": "Public export catalog managed by admins."
     },
     "/inquiries/{inquiryId}": {
       "schema": { "$ref": "#/entities/Inquiry" },
@@ -158,9 +352,41 @@
       "schema": { "$ref": "#/entities/BlogPost" },
       "description": "Published export knowledge articles."
     },
+    "/certifications/{certId}": {
+      "schema": { "$ref": "#/entities/Certification" },
+      "description": "Quality certifications published by admins."
+    },
+    "/testimonials/{testimonialId}": {
+      "schema": { "$ref": "#/entities/Testimonial" },
+      "description": "Buyer testimonials published by admins."
+    },
+    "/exportDestinations/{destId}": {
+      "schema": { "$ref": "#/entities/ExportDestination" },
+      "description": "Global export lane destinations."
+    },
+    "/packagingOptions/{pkgId}": {
+      "schema": { "$ref": "#/entities/PackagingOption" },
+      "description": "Bulk & retail packaging solutions."
+    },
+    "/cmsPages/{pageId}": {
+      "schema": { "$ref": "#/entities/CmsPage" },
+      "description": "CMS-editable public pages (About, Why Pink Salt, FAQ, Policies)."
+    },
+    "/pageSections/{sectionId}": {
+      "schema": { "$ref": "#/entities/PageSection" },
+      "description": "Homepage modular page builder sections."
+    },
+    "/designSettings/{docId}": {
+      "schema": { "$ref": "#/entities/DesignSettings" },
+      "description": "Published and draft theme/typography tokens."
+    },
+    "/mediaItems/{mediaId}": {
+      "schema": { "$ref": "#/entities/MediaItem" },
+      "description": "Media asset registry managed by admins."
+    },
     "/siteConfig/{docId}": {
       "schema": { "$ref": "#/entities/SiteConfig" },
-      "description": "Public brand & contact configuration."
+      "description": "Public brand, address, contact, and SEO configuration."
     }
   }
 }

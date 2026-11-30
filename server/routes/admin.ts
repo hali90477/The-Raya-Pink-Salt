@@ -2,18 +2,21 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { Router } from 'express';
 import multer from 'multer';
-import { getDb, getPaths, isInstallLocked, writeInstallLock } from '../db.ts';
+import { type DbClient, getDb, getPaths, isInstallLocked, writeInstallLock } from '../db.ts';
 import {
   type AuthedRequest,
   asyncHandler,
+  clearSessionCookie,
   createSession,
   deleteSessionByToken,
+  extractSessionToken,
   getAuthUserFromToken,
   hashPassword,
   logActivity,
   rateLimit,
   requireAuth,
   requirePermission,
+  setSessionCookie,
   verifyPassword,
 } from '../auth.ts';
 import { cleanString, isSafeHttpOrRelativeUrl, isValidEmail, validatePasswordStrength } from '../validation.ts';
@@ -21,6 +24,25 @@ import { buildCsv, computeLineTotal, computeQuotationTotals, slugifyText } from 
 
 export const authRouter = Router();
 export const adminRouter = Router();
+
+export async function ensureUniqueSlug(
+  db: DbClient,
+  table: 'product_categories' | 'products' | 'blog_posts',
+  baseSlug: string,
+  excludeId?: number
+): Promise<string> {
+  const cleanBase = baseSlug.replace(/-+$/, '') || 'item';
+  let candidate = cleanBase;
+  let counter = 2;
+  while (true) {
+    const existing = excludeId
+      ? await db.prepare(`SELECT id FROM ${table} WHERE slug = ? AND id != ?`).get<{ id: number }>(candidate, excludeId)
+      : await db.prepare(`SELECT id FROM ${table} WHERE slug = ?`).get<{ id: number }>(candidate);
+    if (!existing) return candidate;
+    candidate = `${cleanBase}-${counter}`;
+    counter += 1;
+  }
+}
 
 const ALLOWED_MIMES = new Set([
   'image/jpeg',
@@ -73,8 +95,7 @@ authRouter.get('/status', asyncHandler(async (req, res) => {
   const db = getDb();
   const countRow = await db.prepare('SELECT COUNT(*) as c FROM admin_users').get<{ c: number }>();
   const count = Number(countRow?.c ?? 0);
-  const authHeader = req.headers.authorization || '';
-  const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+  const token = extractSessionToken(req);
   const user = token ? await getAuthUserFromToken(token) : null;
   const envEmail = cleanString(process.env.ADMIN_INITIAL_EMAIL || process.env.ADMIN_EMAIL || '', 160).toLowerCase();
   res.json({
@@ -135,6 +156,7 @@ authRouter.post('/setup-first-admin', rateLimit('auth', 10, 60_000), asyncHandle
     ipAddress: req.ip || '',
   });
 
+  setSessionCookie(req, res, session.token);
   res.status(201).json({ token: session.token, expiresAt: session.expiresAt, user });
 }));
 
@@ -176,12 +198,14 @@ authRouter.post('/login', rateLimit('login', 15, 60_000), asyncHandler(async (re
     ipAddress: req.ip || '',
   });
 
+  setSessionCookie(req, res, session.token);
   res.json({ token: session.token, expiresAt: session.expiresAt, user });
 }));
 
 authRouter.post('/logout', requireAuth, asyncHandler(async (req: AuthedRequest, res) => {
-  const token = (req.headers.authorization || '').slice(7).trim();
+  const token = extractSessionToken(req);
   if (token) await deleteSessionByToken(token);
+  clearSessionCookie(req, res);
   await logActivity({
     userId: req.authUser?.id,
     userEmail: req.authUser?.email,
@@ -261,19 +285,20 @@ adminRouter.get('/categories', requirePermission('products.manage'), asyncHandle
 
 adminRouter.post('/categories', requirePermission('products.manage'), asyncHandler(async (req: AuthedRequest, res) => {
   const name = cleanString(req.body?.name, 120);
-  const slug = slugifyText(cleanString(req.body?.slug, 120) || name);
+  const rawSlug = slugifyText(cleanString(req.body?.slug, 120) || name);
   const description = cleanString(req.body?.description, 500);
   const imageUrl = cleanString(req.body?.image_url, 300);
-  if (!name || !slug) {
+  if (!name || !rawSlug) {
     res.status(400).json({ error: 'Category name is required.' });
     return;
   }
   const db = getDb();
+  const slug = await ensureUniqueSlug(db, 'product_categories', rawSlug);
   const r = await db
     .prepare('INSERT INTO product_categories (name, slug, description, image_url, sort_order) VALUES (?, ?, ?, ?, ?)')
     .run(name, slug, description, imageUrl, Number(req.body?.sort_order) || 0);
   await logActivity({ userId: req.authUser!.id, userEmail: req.authUser!.email, action: 'Category Created', entityType: 'category', entityId: Number(r.lastInsertRowid) });
-  res.status(201).json({ id: Number(r.lastInsertRowid) });
+  res.status(201).json({ id: Number(r.lastInsertRowid), slug });
 }));
 
 adminRouter.delete('/categories/:id', requirePermission('products.manage'), asyncHandler(async (req: AuthedRequest, res) => {
@@ -313,8 +338,8 @@ adminRouter.get('/products/:id', requirePermission('products.manage'), asyncHand
 adminRouter.post('/products', requirePermission('products.manage'), asyncHandler(async (req: AuthedRequest, res) => {
   const b = req.body || {};
   const name = cleanString(b.name, 160);
-  const slug = slugifyText(cleanString(b.slug, 160) || name);
-  if (!name || !slug) {
+  const rawSlug = slugifyText(cleanString(b.slug, 160) || name);
+  if (!name || !rawSlug) {
     res.status(400).json({ error: 'Product name is required.' });
     return;
   }
@@ -325,6 +350,7 @@ adminRouter.post('/products', requirePermission('products.manage'), asyncHandler
   }
 
   const db = getDb();
+  const slug = await ensureUniqueSlug(db, 'products', rawSlug);
   const result = await db
     .prepare(
       `INSERT INTO products (
@@ -388,13 +414,20 @@ adminRouter.put('/products/:id', requirePermission('products.manage'), asyncHand
   const id = Number(req.params.id);
   const b = req.body || {};
   const name = cleanString(b.name, 160);
-  const slug = slugifyText(cleanString(b.slug, 160) || name);
-  if (!name || !slug) {
+  const rawSlug = slugifyText(cleanString(b.slug, 160) || name);
+  if (!name || !rawSlug) {
     res.status(400).json({ error: 'Product name is required.' });
     return;
   }
 
   const db = getDb();
+  const existingProduct = await db.prepare('SELECT id FROM products WHERE id = ?').get<{ id: number }>(id);
+  if (!existingProduct) {
+    res.status(404).json({ error: 'Product not found.' });
+    return;
+  }
+  const slug = await ensureUniqueSlug(db, 'products', rawSlug, id);
+
   await db.prepare(
     `UPDATE products SET
       category_id = ?, name = ?, slug = ?, short_description = ?, full_description = ?,
@@ -415,8 +448,8 @@ adminRouter.put('/products/:id', requirePermission('products.manage'), asyncHand
     cleanString(b.moq, 120),
     cleanString(b.origin, 160) || 'Khewra Salt Range, Pakistan',
     cleanString(b.primary_image, 300),
-    cleanString(b.seo_title, 160),
-    cleanString(b.seo_description, 300),
+    cleanString(b.seo_title, 160) || `${name} | THE RAYA`,
+    cleanString(b.seo_description, 300) || cleanString(b.short_description, 300),
     b.is_published === false || b.is_published === 0 ? 0 : 1,
     b.featured ? 1 : 0,
     Number(b.sort_order) || 0,
@@ -438,6 +471,20 @@ adminRouter.put('/products/:id', requirePermission('products.manage'), asyncHand
     }
   }
 
+  if (Array.isArray(b.gallery)) {
+    await db.prepare('DELETE FROM product_images WHERE product_id = ?').run(id);
+    for (const [idx, url] of (b.gallery as string[]).entries()) {
+      if (isSafeHttpOrRelativeUrl(url) && url) {
+        await db.prepare('INSERT INTO product_images (product_id, image_url, alt_text, sort_order) VALUES (?, ?, ?, ?)').run(
+          id,
+          cleanString(url, 300),
+          `${name} image ${idx + 1}`,
+          idx
+        );
+      }
+    }
+  }
+
   if (Array.isArray(b.documents)) {
     await db.prepare('DELETE FROM product_documents WHERE product_id = ?').run(id);
     for (const doc of b.documents as { title?: string; file_url?: string; doc_type?: string }[]) {
@@ -453,7 +500,7 @@ adminRouter.put('/products/:id', requirePermission('products.manage'), asyncHand
   }
 
   await logActivity({ userId: req.authUser!.id, userEmail: req.authUser!.email, action: 'Product Updated', entityType: 'product', entityId: id, details: name });
-  res.json({ ok: true });
+  res.json({ ok: true, slug });
 }));
 
 adminRouter.delete('/products/:id', requirePermission('products.manage'), asyncHandler(async (req: AuthedRequest, res) => {
@@ -868,13 +915,14 @@ adminRouter.get('/blog', requirePermission('blog.manage'), asyncHandler(async (_
 adminRouter.post('/blog', requirePermission('blog.manage'), asyncHandler(async (req: AuthedRequest, res) => {
   const b = req.body || {};
   const title = cleanString(b.title, 200);
-  const slug = slugifyText(cleanString(b.slug, 200) || title);
-  if (!title || !slug) {
+  const rawSlug = slugifyText(cleanString(b.slug, 200) || title);
+  if (!title || !rawSlug) {
     res.status(400).json({ error: 'Article title is required.' });
     return;
   }
   const status = ['draft', 'published', 'scheduled'].includes(b.status) ? b.status : 'published';
   const db = getDb();
+  const slug = await ensureUniqueSlug(db, 'blog_posts', rawSlug);
   const r = await db
     .prepare(
       `INSERT INTO blog_posts (category_id, title, slug, excerpt, content, featured_image, author_name, seo_title, seo_description, status, published_at, scheduled_at)
@@ -902,9 +950,20 @@ adminRouter.put('/blog/:id', requirePermission('blog.manage'), asyncHandler(asyn
   const id = Number(req.params.id);
   const b = req.body || {};
   const title = cleanString(b.title, 200);
-  const slug = slugifyText(cleanString(b.slug, 200) || title);
+  const rawSlug = slugifyText(cleanString(b.slug, 200) || title);
+  if (!title || !rawSlug) {
+    res.status(400).json({ error: 'Article title is required.' });
+    return;
+  }
+  const db = getDb();
+  const existingPost = await db.prepare('SELECT id FROM blog_posts WHERE id = ?').get<{ id: number }>(id);
+  if (!existingPost) {
+    res.status(404).json({ error: 'Article not found.' });
+    return;
+  }
+  const slug = await ensureUniqueSlug(db, 'blog_posts', rawSlug, id);
   const status = ['draft', 'published', 'scheduled'].includes(b.status) ? b.status : 'published';
-  await getDb()
+  await db
     .prepare(
       `UPDATE blog_posts SET category_id = ?, title = ?, slug = ?, excerpt = ?, content = ?, featured_image = ?,
        author_name = ?, seo_title = ?, seo_description = ?, status = ?, published_at = ?, scheduled_at = ?, updated_at = datetime('now')
@@ -918,15 +977,15 @@ adminRouter.put('/blog/:id', requirePermission('blog.manage'), asyncHandler(asyn
       cleanString(b.content, 20000),
       cleanString(b.featured_image, 300),
       cleanString(b.author_name, 100),
-      cleanString(b.seo_title, 180),
-      cleanString(b.seo_description, 300),
+      cleanString(b.seo_title, 180) || title,
+      cleanString(b.seo_description, 300) || cleanString(b.excerpt, 300),
       status,
       status === 'published' ? cleanString(b.published_at, 40) || new Date().toISOString().slice(0, 10) : null,
       cleanString(b.scheduled_at, 40) || null,
       id
     );
-  await logActivity({ userId: req.authUser!.id, userEmail: req.authUser!.email, action: 'Article Updated', entityType: 'blog_post', entityId: id });
-  res.json({ ok: true });
+  await logActivity({ userId: req.authUser!.id, userEmail: req.authUser!.email, action: 'Article Updated', entityType: 'blog_post', entityId: id, details: title });
+  res.json({ ok: true, slug });
 }));
 
 adminRouter.delete('/blog/:id', requirePermission('blog.manage'), asyncHandler(async (req: AuthedRequest, res) => {
@@ -1209,20 +1268,56 @@ adminRouter.post('/cms/restore/:revisionId', requirePermission('design.manage'),
 
 adminRouter.put('/cms/pages/:slug', requirePermission('cms.manage'), asyncHandler(async (req: AuthedRequest, res) => {
   const slug = cleanString(req.params.slug, 100);
+  if (!slug) {
+    res.status(400).json({ error: 'Page slug is required.' });
+    return;
+  }
   const b = req.body || {};
-  await getDb()
-    .prepare(
-      `UPDATE page_content SET page_title = ?, seo_title = ?, seo_description = ?, og_image = ?, content_json = ?, updated_at = datetime('now')
-       WHERE page_slug = ?`
-    )
-    .run(
-      cleanString(b.page_title, 160),
-      cleanString(b.seo_title, 180),
-      cleanString(b.seo_description, 320),
-      cleanString(b.og_image, 300),
-      typeof b.content_json === 'string' ? b.content_json : JSON.stringify(b.content || {}),
-      slug
-    );
+  const pageTitle = cleanString(b.page_title, 160) || slug;
+  let contentJsonStr = '{}';
+  if (typeof b.content_json === 'string') {
+    try {
+      JSON.parse(b.content_json);
+      contentJsonStr = b.content_json;
+    } catch {
+      res.status(400).json({ error: 'Content JSON must be valid JSON.' });
+      return;
+    }
+  } else {
+    contentJsonStr = JSON.stringify(b.content || {});
+  }
+
+  const db = getDb();
+  const existing = await db.prepare('SELECT id FROM page_content WHERE page_slug = ?').get<{ id: number }>(slug);
+  if (existing) {
+    await db
+      .prepare(
+        `UPDATE page_content SET page_title = ?, seo_title = ?, seo_description = ?, og_image = ?, content_json = ?, updated_at = datetime('now')
+         WHERE page_slug = ?`
+      )
+      .run(
+        pageTitle,
+        cleanString(b.seo_title, 180),
+        cleanString(b.seo_description, 320),
+        cleanString(b.og_image, 300),
+        contentJsonStr,
+        slug
+      );
+  } else {
+    await db
+      .prepare(
+        `INSERT INTO page_content (page_slug, page_title, seo_title, seo_description, og_image, content_json)
+         VALUES (?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        slug,
+        pageTitle,
+        cleanString(b.seo_title, 180),
+        cleanString(b.seo_description, 320),
+        cleanString(b.og_image, 300),
+        contentJsonStr
+      );
+  }
   await logActivity({ userId: req.authUser!.id, userEmail: req.authUser!.email, action: 'CMS Page Updated', entityType: 'page_content', entityId: slug });
   res.json({ ok: true });
 }));
@@ -1248,30 +1343,50 @@ adminRouter.put('/cms/navigation', requirePermission('cms.manage'), asyncHandler
 }));
 
 // --- WEBSITE SETTINGS (SECRETS SAFE) ---
-adminRouter.get('/settings', requirePermission('settings.manage'), asyncHandler(async (_req, res) => {
-  const rows = await getDb()
+async function readMaskedAdminSettings(db: DbClient): Promise<Record<string, string>> {
+  const rows = await db
     .prepare('SELECT setting_key, setting_value, setting_group, is_secret FROM website_settings')
     .all<{ setting_key: string; setting_value: string; setting_group: string; is_secret: number }>();
   const settings: Record<string, string> = {};
   for (const r of rows) {
     settings[r.setting_key] = r.is_secret ? (r.setting_value ? '••••••••' : '') : r.setting_value;
   }
+  return settings;
+}
+
+adminRouter.get('/settings', requirePermission('settings.manage'), asyncHandler(async (_req, res) => {
+  const settings = await readMaskedAdminSettings(getDb());
   res.json({ settings });
 }));
 
 adminRouter.put('/settings', requirePermission('settings.manage'), asyncHandler(async (req: AuthedRequest, res) => {
-  const incoming = req.body?.settings || {};
+  const incoming = req.body?.settings;
+  if (!incoming || typeof incoming !== 'object' || Array.isArray(incoming)) {
+    res.status(400).json({ error: 'Invalid settings payload.' });
+    return;
+  }
   const db = getDb();
-  for (const [key, rawVal] of Object.entries(incoming)) {
-    const val = String(rawVal ?? '');
+  let updatedKeys = 0;
+  for (const [rawKey, rawVal] of Object.entries(incoming as Record<string, unknown>)) {
+    const key = cleanString(rawKey, 80);
+    if (!key) continue;
+    const val = String(rawVal ?? '').trim();
     if (key === 'smtp_pass' && (val === '' || val === '••••••••')) continue;
     await db.prepare(
       `INSERT INTO website_settings (setting_key, setting_value, updated_at) VALUES (?, ?, datetime('now'))
        ON CONFLICT(setting_key) DO UPDATE SET setting_value = excluded.setting_value, updated_at = datetime('now')`
-    ).run(cleanString(key, 80), val.slice(0, 4000));
+    ).run(key, val.slice(0, 4000));
+    updatedKeys += 1;
   }
-  await logActivity({ userId: req.authUser!.id, userEmail: req.authUser!.email, action: 'Website Settings Updated', entityType: 'settings' });
-  res.json({ ok: true });
+  await logActivity({
+    userId: req.authUser!.id,
+    userEmail: req.authUser!.email,
+    action: 'Website Settings Updated',
+    entityType: 'settings',
+    details: `${updatedKeys} settings saved`,
+  });
+  const settings = await readMaskedAdminSettings(db);
+  res.json({ ok: true, settings });
 }));
 
 // --- USERS & ROLES ---

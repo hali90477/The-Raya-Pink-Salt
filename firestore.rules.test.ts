@@ -43,4 +43,30 @@ test('Dirty Dozen attack payloads violate blueprint & security invariants', () =
   assert.match(rules, /match \/private\/\{docId\}[\s\S]*allow get: if isValidId\(userId\) && isValidId\(docId\) && \(isOwner\(userId\) \|\| isAdmin\(\)\)/);
   assert.match(rules, /!\(existing\(\)\.status in \['Won', 'Lost'\]\)/);
   assert.match(rules, /match \/products\/\{productId\}[\s\S]*allow create: if isValidId\(productId\)\s*&& isAdmin\(\)/);
+
+  // 13. SiteConfig permits optional businessAddress cleanly within bounds
+  assert.ok(blueprint.entities.SiteConfig.properties.businessAddress);
+  assert.match(rules, /function isValidSiteConfig\(data\)[\s\S]*'businessAddress'/);
+  assert.match(rules, /match \/siteConfig\/\{docId\}[\s\S]*affectedKeys\(\)\.hasOnly\([^)]*'businessAddress'/);
+
+  // 14. Full-backend collections all have rules + native list/map guards
+  for (const col of [
+    'categories',
+    'certifications',
+    'testimonials',
+    'exportDestinations',
+    'packagingOptions',
+    'cmsPages',
+    'pageSections',
+    'designSettings',
+    'mediaItems',
+  ]) {
+    assert.match(rules, new RegExp(`match \\/${col}\\/\\{`), `Missing rule block for ${col}`);
+    assert.ok(
+      Object.keys(blueprint.firestore).some((k) => k.startsWith(`/${col}/`)),
+      `Missing blueprint path for ${col}`
+    );
+  }
+  assert.match(rules, /function isStringList\(arr, maxLen, maxItemLen\)/);
+  assert.match(rules, /function isMapList\(arr, maxLen\)/);
 });

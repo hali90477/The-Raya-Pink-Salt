@@ -1,47 +1,103 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   Download,
+  Edit3,
+  Eye,
   FilePlus2,
   Mail,
   Plus,
   Search,
   Trash2,
-  Edit3,
-  Eye,
   X,
 } from 'lucide-react';
-import { computeLineTotal, computeQuotationTotals, formatMoney } from '../../utils/exportCalculations';
-import { downloadQuotationPdf } from '../../utils/pdfGenerator';
-
-interface ApiFetchFn {
-  (url: string, init?: RequestInit): Promise<Response>;
-}
+import { useFirebase, type CloudInquiry, type CloudQuotation } from '../../context/FirebaseContext';
+import { useSite } from '../../context/SiteContext';
+import {
+  deleteCategoryFromFirestore,
+  deleteExportDestinationFromFirestore,
+  deleteInquiryFromFirestore,
+  deletePackagingOptionFromFirestore,
+  deleteProductFromFirestore,
+  listAllBlogPostsForAdmin,
+  listAllCategoriesForAdmin,
+  listAllExportDestinationsForAdmin,
+  listAllPackagingOptionsForAdmin,
+  listAllProductsForAdmin,
+  saveCategoryToFirestore,
+  saveExportDestinationToFirestore,
+  savePackagingOptionToFirestore,
+  saveProductToFirestore,
+  type AdminProductRecord,
+  type ProductSpecItem,
+} from '../../services/firestoreBackend';
+import {
+  buildCsv,
+  computeLineTotal,
+  computeQuotationTotals,
+  formatMoney,
+  slugifyText,
+} from '../../utils/exportCalculations';
+import { downloadQuotationPdf, type QuotationPdfPayload } from '../../utils/pdfGenerator';
 
 // =======================================
 // 1. DASHBOARD OVERVIEW
 // =======================================
-export const AdminOverviewPanel: React.FC<{ apiFetch: ApiFetchFn; onNavigate: (tab: string) => void }> = ({
-  apiFetch,
-  onNavigate,
-}) => {
-  const [data, setData] = useState<any>(null);
+export const AdminOverviewPanel: React.FC<{ onNavigate: (tab: string) => void }> = ({ onNavigate }) => {
+  const { isRootAdmin, listAllFirestoreInquiries, listAllFirestoreQuotations } = useFirebase();
+  const [loading, setLoading] = useState(true);
+  const [stats, setStats] = useState({
+    totalProducts: 0,
+    totalCategories: 0,
+    totalInquiries: 0,
+    newInquiries: 0,
+    pendingQuotes: 0,
+    publishedArticles: 0,
+  });
+  const [recentInquiries, setRecentInquiries] = useState<CloudInquiry[]>([]);
+  const [products, setProducts] = useState<AdminProductRecord[]>([]);
 
   useEffect(() => {
-    apiFetch('/api/admin/dashboard')
-      .then((r) => (r.ok ? r.json() : null))
-      .then((json) => setData(json));
-  }, [apiFetch]);
+    let active = true;
+    const load = async () => {
+      setLoading(true);
+      try {
+        const [prods, cats, inqs, quotes, posts] = await Promise.all([
+          listAllProductsForAdmin(isRootAdmin),
+          listAllCategoriesForAdmin(isRootAdmin),
+          listAllFirestoreInquiries().catch(() => []),
+          listAllFirestoreQuotations().catch(() => []),
+          listAllBlogPostsForAdmin(isRootAdmin),
+        ]);
+        if (!active) return;
+        setProducts(prods);
+        setRecentInquiries(inqs.slice(0, 6));
+        setStats({
+          totalProducts: prods.length,
+          totalCategories: cats.length,
+          totalInquiries: inqs.length,
+          newInquiries: inqs.filter((i) => i.status === 'New').length,
+          pendingQuotes: quotes.filter((q) => q.status === 'Draft' || q.status === 'Sent').length,
+          publishedArticles: posts.filter((p) => p.status === 'published').length,
+        });
+      } finally {
+        if (active) setLoading(false);
+      }
+    };
+    void load();
+    return () => {
+      active = false;
+    };
+  }, [isRootAdmin, listAllFirestoreInquiries, listAllFirestoreQuotations]);
 
-  if (!data) return <div className="p-6 text-sm text-[#777174]">Loading dashboard metrics...</div>;
+  if (loading) return <div className="p-6 text-sm text-[#777174]">Loading Cloud Firestore metrics...</div>;
 
-  const stats = data.stats || {};
   const kpis = [
-    { label: 'Total Products', value: stats.totalProducts ?? 0, tab: 'products' },
-    { label: 'Total Inquiries', value: stats.totalInquiries ?? 0, tab: 'inquiries' },
-    { label: 'New Inquiries', value: stats.newInquiries ?? 0, tab: 'inquiries' },
-    { label: 'Pending Quotes', value: stats.pendingQuotes ?? 0, tab: 'quotations' },
-    { label: 'Published Articles', value: stats.publishedArticles ?? 0, tab: 'blog' },
-    { label: 'Newsletter Subscribers', value: stats.newsletterSubscribers ?? 0, tab: 'newsletter' },
+    { label: 'Total Products', value: stats.totalProducts, tab: 'products' },
+    { label: 'Product Categories', value: stats.totalCategories, tab: 'products' },
+    { label: 'Total Inquiries', value: stats.totalInquiries, tab: 'inquiries' },
+    { label: 'New Inquiries', value: stats.newInquiries, tab: 'inquiries' },
+    { label: 'Active Quotes', value: stats.pendingQuotes, tab: 'quotations' },
+    { label: 'Published Articles', value: stats.publishedArticles, tab: 'blog' },
   ];
 
   return (
@@ -79,18 +135,18 @@ export const AdminOverviewPanel: React.FC<{ apiFetch: ApiFetchFn; onNavigate: (t
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#F4EAE8]">
-                {(data.recentInquiries || []).map((inq: any) => (
+                {recentInquiries.map((inq) => (
                   <tr key={inq.id}>
-                    <td className="py-2.5 font-mono text-[#6E202A]">{inq.reference_code}</td>
+                    <td className="py-2.5 font-mono text-[#6E202A]">{inq.referenceCode}</td>
                     <td className="py-2.5">
-                      <div className="font-medium text-[#292426]">{inq.company_name || inq.full_name}</div>
+                      <div className="font-medium text-[#292426]">{inq.companyName || inq.fullName}</div>
                       <div className="text-[11px] text-[#777174]">{inq.country}</div>
                     </td>
-                    <td className="py-2.5 text-[#292426]">{inq.product_name || 'General'}</td>
+                    <td className="py-2.5 text-[#292426]">{inq.productName || 'General'}</td>
                     <td className="py-2.5 font-medium text-[#6E202A]">{inq.status}</td>
                   </tr>
                 ))}
-                {(!data.recentInquiries || data.recentInquiries.length === 0) && (
+                {recentInquiries.length === 0 && (
                   <tr>
                     <td colSpan={4} className="py-6 text-center text-[#777174]">
                       No inquiries submitted yet.
@@ -103,32 +159,18 @@ export const AdminOverviewPanel: React.FC<{ apiFetch: ApiFetchFn; onNavigate: (t
         </div>
 
         <div className="lg:col-span-5 bg-white border border-[#EAD9D6] rounded-xl p-5 space-y-4">
-          <h2 className="font-serif-display text-xl font-semibold text-[#292426]">Product Performance</h2>
+          <h2 className="font-serif-display text-xl font-semibold text-[#292426]">Published Catalog Overview</h2>
           <div className="space-y-2.5">
-            {(data.productPerformance || []).map((p: any) => (
-              <div key={p.id} className="flex items-center justify-between text-xs py-2 border-b border-[#F4EAE8] last:border-0">
+            {products.slice(0, 6).map((p) => (
+              <div
+                key={p.slug}
+                className="flex items-center justify-between text-xs py-2 border-b border-[#F4EAE8] last:border-0"
+              >
                 <span className="font-medium text-[#292426] truncate pr-3">{p.name}</span>
-                <span className="text-[#777174] tabular-nums shrink-0">
-                  {p.view_count} views · {p.quote_count} quotes
-                </span>
+                <span className="text-[#777174] shrink-0">{p.moq || '1 FCL'}</span>
               </div>
             ))}
           </div>
-        </div>
-      </div>
-
-      <div className="bg-white border border-[#EAD9D6] rounded-xl p-5 space-y-3">
-        <h2 className="font-serif-display text-xl font-semibold text-[#292426]">Recent System Activity</h2>
-        <div className="divide-y divide-[#F4EAE8] text-xs">
-          {(data.recentActivity || []).map((act: any) => (
-            <div key={act.id} className="py-2 flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <span className="font-medium text-[#292426]">{act.action}</span>
-                {act.details && <span className="text-[#777174]"> — {act.details}</span>}
-              </div>
-              <span className="text-[#777174] font-mono tabular-nums">{act.created_at}</span>
-            </div>
-          ))}
         </div>
       </div>
     </div>
@@ -138,126 +180,216 @@ export const AdminOverviewPanel: React.FC<{ apiFetch: ApiFetchFn; onNavigate: (t
 // =======================================
 // 2. PRODUCTS & CATEGORIES MANAGER
 // =======================================
-export const AdminProductsPanel: React.FC<{ apiFetch: ApiFetchFn }> = ({ apiFetch }) => {
-  const [products, setProducts] = useState<any[]>([]);
-  const [categories, setCategories] = useState<any[]>([]);
-  const [editing, setEditing] = useState<any | null>(null);
+interface ProductEditorState {
+  isNew: boolean;
+  slug: string;
+  name: string;
+  category_slug: string;
+  short_description: string;
+  full_description: string;
+  gradesText: string;
+  packagingText: string;
+  applicationsText: string;
+  galleryText: string;
+  moq: string;
+  origin: string;
+  primary_image: string;
+  seo_title: string;
+  seo_description: string;
+  is_published: boolean;
+  featured: boolean;
+  sort_order: number;
+  specifications: ProductSpecItem[];
+}
+
+export const AdminProductsPanel: React.FC = () => {
+  const { refreshBootstrap } = useSite();
+  const { isRootAdmin } = useFirebase();
+  const [products, setProducts] = useState<AdminProductRecord[]>([]);
+  const [categories, setCategories] = useState<Array<{ id: number; name: string; slug: string }>>([]);
+  const [editing, setEditing] = useState<ProductEditorState | null>(null);
   const [newCatName, setNewCatName] = useState('');
+  const [confirmDeleteCatSlug, setConfirmDeleteCatSlug] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
+  const [errMsg, setErrMsg] = useState<string | null>(null);
+  const [savingProduct, setSavingProduct] = useState(false);
 
   const load = useCallback(async () => {
-    const res = await apiFetch('/api/admin/products');
-    if (res.ok) {
-      const json = await res.json();
-      setProducts(json.products || []);
-      setCategories(json.categories || []);
+    try {
+      const [prods, cats] = await Promise.all([
+        listAllProductsForAdmin(isRootAdmin),
+        listAllCategoriesForAdmin(isRootAdmin),
+      ]);
+      setProducts(prods);
+      setCategories(cats);
+    } catch (err) {
+      setErrMsg(err instanceof Error ? err.message : 'Failed to load products from Firestore.');
     }
-  }, [apiFetch]);
+  }, [isRootAdmin]);
 
   useEffect(() => {
     void load();
   }, [load]);
 
-  const openEditor = async (p?: any) => {
+  const openEditor = (p?: AdminProductRecord) => {
+    setErrMsg(null);
     if (!p) {
       setEditing({
-        name: '',
+        isNew: true,
         slug: '',
-        category_id: categories[0]?.id || '',
+        name: '',
+        category_slug: categories[0]?.slug || 'culinary-edible-salt',
         short_description: '',
         full_description: '',
         gradesText: 'Fine (20-50 Mesh), Granules (2-4 mm)',
         packagingText: '25 kg PP Woven Bag, 1,000 kg FIBC Jumbo Bag',
         applicationsText: 'Food processing, Retail grinders',
+        galleryText: '/src/assets/images/salt_chunks_blocks_1795883456518.jpg',
         moq: '1 x 20ft FCL (24 MT)',
         origin: 'Khewra Salt Range, Pakistan',
         primary_image: '/src/assets/images/salt_chunks_blocks_1795883456518.jpg',
+        seo_title: '',
+        seo_description: '',
         is_published: true,
         featured: true,
+        sort_order: products.length + 1,
         specifications: [{ spec_key: 'NaCl Purity', spec_value: '97.5 - 98.5', unit: '%' }],
       });
       return;
     }
-    const res = await apiFetch(`/api/admin/products/${p.id}`);
-    const detail = res.ok ? await res.json() : { specifications: [] };
+
     const parseArr = (s: string) => {
       try {
-        return JSON.parse(s).join(', ');
+        return (JSON.parse(s) as string[]).join(', ');
       } catch {
         return '';
       }
     };
+
     setEditing({
-      ...p,
+      isNew: false,
+      slug: p.slug,
+      name: p.name,
+      category_slug: p.category_slug || categories[0]?.slug || '',
+      short_description: p.short_description,
+      full_description: p.full_description,
       gradesText: parseArr(p.grades_json),
       packagingText: parseArr(p.packaging_options_json),
       applicationsText: parseArr(p.applications_json),
+      galleryText: (p.gallery && p.gallery.length > 0 ? p.gallery : [p.primary_image]).filter(Boolean).join(', '),
+      moq: p.moq,
+      origin: p.origin,
+      primary_image: p.primary_image,
+      seo_title: p.seo_title || '',
+      seo_description: p.seo_description || '',
       is_published: p.is_published === 1,
       featured: p.featured === 1,
-      specifications: detail.specifications || [],
+      sort_order: p.sort_order || 10,
+      specifications: p.specifications || [],
     });
   };
 
   const saveProduct = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editing) return;
+    setSavingProduct(true);
+    setMsg(null);
+    setErrMsg(null);
+
     const splitCsv = (s: string) =>
       String(s || '')
         .split(',')
         .map((x) => x.trim())
         .filter(Boolean);
 
-    const payload = {
-      ...editing,
-      grades: splitCsv(editing.gradesText),
-      packaging_options: splitCsv(editing.packagingText),
-      applications: splitCsv(editing.applicationsText),
-      variations: ['Food Grade', 'Custom Private Label'],
-    };
+    const selectedCat = categories.find((c) => c.slug === editing.category_slug);
+    const resolvedSlug = editing.slug.trim() || slugifyText(editing.name);
+    const gallery = splitCsv(editing.galleryText);
+    const primaryImage = editing.primary_image.trim() || gallery[0] || '';
 
-    const url = editing.id ? `/api/admin/products/${editing.id}` : '/api/admin/products';
-    const method = editing.id ? 'PUT' : 'POST';
-    const res = await apiFetch(url, {
-      method,
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    });
-    if (res.ok) {
-      setMsg(editing.id ? 'Product updated.' : 'Product created.');
+    try {
+      await saveProductToFirestore({
+        slug: resolvedSlug,
+        name: editing.name,
+        categorySlug: selectedCat?.slug || editing.category_slug,
+        categoryName: selectedCat?.name || editing.category_slug,
+        shortDescription: editing.short_description,
+        fullDescription: editing.full_description,
+        moq: editing.moq,
+        origin: editing.origin,
+        primaryImage,
+        gallery: gallery.length > 0 ? gallery : primaryImage ? [primaryImage] : [],
+        grades: splitCsv(editing.gradesText),
+        packagingOptions: splitCsv(editing.packagingText),
+        applications: splitCsv(editing.applicationsText),
+        specifications: editing.specifications.filter(
+          (s) => String(s.spec_key || '').trim() && String(s.spec_value || '').trim()
+        ),
+        seoTitle: editing.seo_title,
+        seoDescription: editing.seo_description,
+        isPublished: editing.is_published,
+        featured: editing.featured,
+        sortOrder: editing.sort_order,
+      });
+
+      setMsg(
+        editing.isNew
+          ? `Product "${editing.name}" permanently created in Firebase Firestore.`
+          : `Product "${editing.name}" permanently updated in Firebase Firestore.`
+      );
       setEditing(null);
       await load();
-    } else {
-      const err = await res.json();
-      setMsg(err.error || 'Failed to save product.');
+      await refreshBootstrap();
+    } catch (err) {
+      setErrMsg(err instanceof Error ? err.message : 'Failed to save product to Firebase Firestore.');
+    } finally {
+      setSavingProduct(false);
     }
   };
 
-  const deleteProduct = async (id: number) => {
-    await apiFetch(`/api/admin/products/${id}`, { method: 'DELETE' });
-    await load();
+  const deleteProduct = async (p: AdminProductRecord) => {
+    setMsg(null);
+    setErrMsg(null);
+    try {
+      await deleteProductFromFirestore(p.slug);
+      setMsg(`Product "${p.name}" deleted from Firebase Firestore.`);
+      await load();
+      await refreshBootstrap();
+    } catch (err) {
+      setErrMsg(err instanceof Error ? err.message : 'Failed to delete product.');
+    }
   };
 
   const addCategory = async () => {
     if (!newCatName.trim()) return;
-    const res = await apiFetch('/api/admin/categories', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name: newCatName }),
-    });
-    if (res.ok) {
+    setMsg(null);
+    setErrMsg(null);
+    try {
+      await saveCategoryToFirestore({
+        name: newCatName.trim(),
+        sortOrder: categories.length + 1,
+        isActive: true,
+      });
       setNewCatName('');
+      setMsg('Category saved permanently to Firebase Firestore.');
       await load();
+      await refreshBootstrap();
+    } catch (err) {
+      setErrMsg(err instanceof Error ? err.message : 'Failed to add category.');
     }
   };
 
-  const deleteCategory = async (id: number) => {
-    if (!window.confirm('Are you sure you want to delete this category? Products in this category will be unassigned.')) return;
-    const res = await apiFetch(`/api/admin/categories/${id}`, { method: 'DELETE' });
-    if (res.ok) {
+  const deleteCategory = async (slug: string, name: string) => {
+    setMsg(null);
+    setErrMsg(null);
+    try {
+      await deleteCategoryFromFirestore(slug);
+      setConfirmDeleteCatSlug(null);
+      setMsg(`Category "${name}" removed from Firebase Firestore.`);
       await load();
-    } else {
-      const err = await res.json().catch(() => ({}));
-      setMsg(err.error || 'Failed to delete category.');
+      await refreshBootstrap();
+    } catch (err) {
+      setErrMsg(err instanceof Error ? err.message : 'Failed to delete category.');
     }
   };
 
@@ -265,35 +397,65 @@ export const AdminProductsPanel: React.FC<{ apiFetch: ApiFetchFn }> = ({ apiFetc
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="font-serif-display text-2xl font-semibold text-[#292426]">Products & Categories</h2>
-          <p className="text-xs text-[#777174]">Manage catalog specifications, grades, MOQ, and SEO metadata.</p>
+          <h2 className="font-serif-display text-2xl font-semibold text-[#292426]">Products &amp; Categories</h2>
+          <p className="text-xs text-[#777174]">Manage catalog specifications, grades, MOQ, and SEO metadata live on Firestore.</p>
         </div>
         <button
           type="button"
-          onClick={() => void openEditor()}
+          onClick={() => openEditor()}
           className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#6E202A] text-white text-xs font-semibold"
         >
           <Plus className="w-4 h-4" /> Add Product
         </button>
       </div>
 
+      {errMsg && (
+        <div role="alert" className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-800 font-medium">
+          {errMsg}
+        </div>
+      )}
       {msg && <div className="p-3 rounded-lg bg-[#FAF2F1] border border-[#EAD9D6] text-xs text-[#6E202A]">{msg}</div>}
 
       {/* Categories Strip */}
       <div className="bg-white border border-[#EAD9D6] rounded-xl p-4 space-y-3">
-        <div className="text-xs font-semibold uppercase tracking-wider text-[#777174]">Product Categories (Saved in Database)</div>
+        <div className="text-xs font-semibold uppercase tracking-wider text-[#777174]">
+          Product Categories (Saved in Firebase Firestore)
+        </div>
         <div className="flex flex-wrap gap-2 items-center">
           {categories.map((c) => (
-            <span key={c.id} className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#FAF2F1] border border-[#EAD9D6] text-xs font-medium text-[#292426]">
+            <span
+              key={c.slug}
+              className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#FAF2F1] border border-[#EAD9D6] text-xs font-medium text-[#292426]"
+            >
               {c.name}
-              <button
-                type="button"
-                onClick={() => void deleteCategory(c.id)}
-                className="text-rose-600 hover:text-rose-800 p-0.5 rounded transition-colors"
-                title="Delete category"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-              </button>
+              {confirmDeleteCatSlug === c.slug ? (
+                <span className="inline-flex items-center gap-1 ml-1">
+                  <button
+                    type="button"
+                    onClick={() => void deleteCategory(c.slug, c.name)}
+                    className="px-1.5 py-0.5 rounded bg-rose-600 text-white text-[10px] font-semibold"
+                  >
+                    Remove
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmDeleteCatSlug(null)}
+                    className="px-1.5 py-0.5 rounded border border-[#EAD9D6] bg-white text-[10px]"
+                  >
+                    Cancel
+                  </button>
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setConfirmDeleteCatSlug(c.slug)}
+                  className="text-rose-600 hover:text-rose-800 p-0.5 rounded transition-colors"
+                  title={`Delete category ${c.name}`}
+                  aria-label={`Delete category ${c.name}`}
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              )}
             </span>
           ))}
           <div className="flex items-center gap-2 ml-auto">
@@ -304,7 +466,11 @@ export const AdminProductsPanel: React.FC<{ apiFetch: ApiFetchFn }> = ({ apiFetc
               placeholder="New category name"
               className="px-3 py-1.5 rounded-lg border border-[#EAD9D6] text-xs"
             />
-            <button type="button" onClick={() => void addCategory()} className="px-3 py-1.5 rounded-lg bg-[#292426] text-white text-xs">
+            <button
+              type="button"
+              onClick={() => void addCategory()}
+              className="px-3 py-1.5 rounded-lg bg-[#292426] text-white text-xs"
+            >
               Add Category
             </button>
           </div>
@@ -325,16 +491,26 @@ export const AdminProductsPanel: React.FC<{ apiFetch: ApiFetchFn }> = ({ apiFetc
           </thead>
           <tbody className="divide-y divide-[#EFE3E1]">
             {products.map((p) => (
-              <tr key={p.id}>
+              <tr key={p.slug}>
                 <td className="px-4 py-3 font-medium text-[#292426]">{p.name}</td>
-                <td className="px-4 py-3 text-[#777174]">{p.category_name || '-'}</td>
+                <td className="px-4 py-3 text-[#777174]">{p.category_name || p.category_slug || '-'}</td>
                 <td className="px-4 py-3 text-[#777174]">{p.moq}</td>
                 <td className="px-4 py-3">{p.is_published ? 'Published' : 'Draft'}</td>
                 <td className="px-4 py-3 text-right space-x-2">
-                  <button type="button" onClick={() => void openEditor(p)} aria-label={`Edit ${p.name}`} className="text-[#6E202A] hover:underline">
+                  <button
+                    type="button"
+                    onClick={() => openEditor(p)}
+                    aria-label={`Edit ${p.name}`}
+                    className="text-[#6E202A] hover:underline"
+                  >
                     <Edit3 className="w-4 h-4 inline" />
                   </button>
-                  <button type="button" onClick={() => void deleteProduct(p.id)} aria-label={`Delete ${p.name}`} className="text-rose-600 hover:underline">
+                  <button
+                    type="button"
+                    onClick={() => void deleteProduct(p)}
+                    aria-label={`Delete ${p.name}`}
+                    className="text-rose-600 hover:underline"
+                  >
                     <Trash2 className="w-4 h-4 inline" />
                   </button>
                 </td>
@@ -347,56 +523,213 @@ export const AdminProductsPanel: React.FC<{ apiFetch: ApiFetchFn }> = ({ apiFetc
       {/* Editor Modal */}
       {editing && (
         <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4 overflow-y-auto">
-          <form onSubmit={saveProduct} className="bg-white border border-[#EAD9D6] rounded-2xl max-w-2xl w-full p-6 space-y-4 max-h-[90vh] overflow-y-auto">
+          <form
+            onSubmit={saveProduct}
+            className="bg-white border border-[#EAD9D6] rounded-2xl max-w-2xl w-full p-6 space-y-4 max-h-[90vh] overflow-y-auto"
+          >
             <div className="flex items-center justify-between border-b border-[#EFE3E1] pb-3">
-              <h3 className="font-serif-display text-2xl font-semibold">{editing.id ? 'Edit Product' : 'New Product'}</h3>
-              <button type="button" onClick={() => setEditing(null)} aria-label="Close product editor"><X className="w-5 h-5" /></button>
+              <h3 className="font-serif-display text-2xl font-semibold">
+                {editing.isNew ? 'New Product' : 'Edit Product'}
+              </h3>
+              <button type="button" onClick={() => setEditing(null)} aria-label="Close product editor">
+                <X className="w-5 h-5" />
+              </button>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
               <div>
                 <label className="block font-semibold mb-1">Product Name *</label>
-                <input required value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-[#EAD9D6]" />
+                <input
+                  required
+                  value={editing.name}
+                  onChange={(e) => setEditing({ ...editing, name: e.target.value })}
+                  className="w-full px-3 py-2 rounded-lg border border-[#EAD9D6]"
+                />
               </div>
               <div>
                 <label className="block font-semibold mb-1">Category</label>
-                <select value={editing.category_id || ''} onChange={(e) => setEditing({ ...editing, category_id: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-[#EAD9D6] bg-white">
-                  {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                <select
+                  value={editing.category_slug}
+                  onChange={(e) => setEditing({ ...editing, category_slug: e.target.value })}
+                  className="w-full px-3 py-2 rounded-lg border border-[#EAD9D6] bg-white"
+                >
+                  {categories.map((c) => (
+                    <option key={c.slug} value={c.slug}>
+                      {c.name}
+                    </option>
+                  ))}
                 </select>
               </div>
               <div>
                 <label className="block font-semibold mb-1">MOQ</label>
-                <input value={editing.moq} onChange={(e) => setEditing({ ...editing, moq: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-[#EAD9D6]" />
+                <input
+                  value={editing.moq}
+                  onChange={(e) => setEditing({ ...editing, moq: e.target.value })}
+                  className="w-full px-3 py-2 rounded-lg border border-[#EAD9D6]"
+                />
               </div>
               <div>
                 <label className="block font-semibold mb-1">Primary Image URL</label>
-                <input value={editing.primary_image} onChange={(e) => setEditing({ ...editing, primary_image: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-[#EAD9D6]" />
+                <input
+                  value={editing.primary_image}
+                  onChange={(e) => setEditing({ ...editing, primary_image: e.target.value })}
+                  className="w-full px-3 py-2 rounded-lg border border-[#EAD9D6]"
+                />
               </div>
             </div>
             <div className="text-xs">
               <label className="block font-semibold mb-1">Short Description</label>
-              <input value={editing.short_description} onChange={(e) => setEditing({ ...editing, short_description: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-[#EAD9D6]" />
+              <input
+                value={editing.short_description}
+                onChange={(e) => setEditing({ ...editing, short_description: e.target.value })}
+                className="w-full px-3 py-2 rounded-lg border border-[#EAD9D6]"
+              />
             </div>
             <div className="text-xs">
               <label className="block font-semibold mb-1">Full Description</label>
-              <textarea rows={3} value={editing.full_description} onChange={(e) => setEditing({ ...editing, full_description: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-[#EAD9D6]" />
+              <textarea
+                rows={3}
+                value={editing.full_description}
+                onChange={(e) => setEditing({ ...editing, full_description: e.target.value })}
+                className="w-full px-3 py-2 rounded-lg border border-[#EAD9D6]"
+              />
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
               <div>
                 <label className="block font-semibold mb-1">Grades (comma-separated)</label>
-                <input value={editing.gradesText} onChange={(e) => setEditing({ ...editing, gradesText: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-[#EAD9D6]" />
+                <input
+                  value={editing.gradesText}
+                  onChange={(e) => setEditing({ ...editing, gradesText: e.target.value })}
+                  className="w-full px-3 py-2 rounded-lg border border-[#EAD9D6]"
+                />
               </div>
               <div>
                 <label className="block font-semibold mb-1">Packaging Options (comma-separated)</label>
-                <input value={editing.packagingText} onChange={(e) => setEditing({ ...editing, packagingText: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-[#EAD9D6]" />
+                <input
+                  value={editing.packagingText}
+                  onChange={(e) => setEditing({ ...editing, packagingText: e.target.value })}
+                  className="w-full px-3 py-2 rounded-lg border border-[#EAD9D6]"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold mb-1">Origin</label>
+                <input
+                  value={editing.origin}
+                  onChange={(e) => setEditing({ ...editing, origin: e.target.value })}
+                  className="w-full px-3 py-2 rounded-lg border border-[#EAD9D6]"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold mb-1">Applications (comma-separated)</label>
+                <input
+                  value={editing.applicationsText}
+                  onChange={(e) => setEditing({ ...editing, applicationsText: e.target.value })}
+                  className="w-full px-3 py-2 rounded-lg border border-[#EAD9D6]"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold mb-1">SEO Title</label>
+                <input
+                  value={editing.seo_title}
+                  onChange={(e) => setEditing({ ...editing, seo_title: e.target.value })}
+                  className="w-full px-3 py-2 rounded-lg border border-[#EAD9D6]"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold mb-1">SEO Meta Description</label>
+                <input
+                  value={editing.seo_description}
+                  onChange={(e) => setEditing({ ...editing, seo_description: e.target.value })}
+                  className="w-full px-3 py-2 rounded-lg border border-[#EAD9D6]"
+                />
               </div>
             </div>
+
+            <div className="text-xs space-y-2 pt-1">
+              <div className="flex items-center justify-between">
+                <label className="font-semibold">Technical Specifications</label>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setEditing({
+                      ...editing,
+                      specifications: [...editing.specifications, { spec_key: '', spec_value: '', unit: '' }],
+                    })
+                  }
+                  className="text-[#6E202A] font-medium hover:underline"
+                >
+                  + Add Specification
+                </button>
+              </div>
+              {editing.specifications.map((spec, idx) => (
+                <div key={idx} className="grid grid-cols-12 gap-2 items-center">
+                  <input
+                    placeholder="Key (e.g. NaCl Purity)"
+                    value={spec.spec_key}
+                    onChange={(e) => {
+                      const next = [...editing.specifications];
+                      next[idx] = { ...spec, spec_key: e.target.value };
+                      setEditing({ ...editing, specifications: next });
+                    }}
+                    className="col-span-5 px-2.5 py-1.5 rounded border border-[#EAD9D6]"
+                  />
+                  <input
+                    placeholder="Value (e.g. 98.2)"
+                    value={spec.spec_value}
+                    onChange={(e) => {
+                      const next = [...editing.specifications];
+                      next[idx] = { ...spec, spec_value: e.target.value };
+                      setEditing({ ...editing, specifications: next });
+                    }}
+                    className="col-span-4 px-2.5 py-1.5 rounded border border-[#EAD9D6]"
+                  />
+                  <input
+                    placeholder="Unit"
+                    value={spec.unit}
+                    onChange={(e) => {
+                      const next = [...editing.specifications];
+                      next[idx] = { ...spec, unit: e.target.value };
+                      setEditing({ ...editing, specifications: next });
+                    }}
+                    className="col-span-2 px-2.5 py-1.5 rounded border border-[#EAD9D6]"
+                  />
+                  <button
+                    type="button"
+                    aria-label="Remove specification"
+                    onClick={() => {
+                      const next = editing.specifications.filter((_, i) => i !== idx);
+                      setEditing({ ...editing, specifications: next });
+                    }}
+                    className="col-span-1 text-rose-600 flex justify-center"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              ))}
+            </div>
+
             <label className="flex items-center gap-2 text-xs font-medium">
-              <input type="checkbox" checked={editing.is_published} onChange={(e) => setEditing({ ...editing, is_published: e.target.checked })} />
+              <input
+                type="checkbox"
+                checked={editing.is_published}
+                onChange={(e) => setEditing({ ...editing, is_published: e.target.checked })}
+              />
               Publish on public website
             </label>
             <div className="flex justify-end gap-2 pt-2">
-              <button type="button" onClick={() => setEditing(null)} className="px-4 py-2 rounded-lg border border-[#EAD9D6] text-xs">Cancel</button>
-              <button type="submit" className="px-5 py-2 rounded-lg bg-[#6E202A] text-white text-xs font-semibold">Save Product</button>
+              <button
+                type="button"
+                onClick={() => setEditing(null)}
+                className="px-4 py-2 rounded-lg border border-[#EAD9D6] text-xs"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={savingProduct}
+                className="px-5 py-2 rounded-lg bg-[#6E202A] text-white text-xs font-semibold disabled:opacity-60"
+              >
+                {savingProduct ? 'Saving...' : 'Save Product'}
+              </button>
             </div>
           </form>
         </div>
@@ -409,73 +742,86 @@ export const AdminProductsPanel: React.FC<{ apiFetch: ApiFetchFn }> = ({ apiFetc
 // 3. INQUIRY & B2B CRM
 // =======================================
 export const AdminInquiriesPanel: React.FC<{
-  apiFetch: ApiFetchFn;
-  onCreateQuoteFromInquiry: (inq: any) => void;
-}> = ({ apiFetch, onCreateQuoteFromInquiry }) => {
-  const [inquiries, setInquiries] = useState<any[]>([]);
-  const [team, setTeam] = useState<any[]>([]);
+  onCreateQuoteFromInquiry: (inq: CloudInquiry) => void;
+}> = ({ onCreateQuoteFromInquiry }) => {
+  const { listAllFirestoreInquiries, updateInquiryStatusInFirestore } = useFirebase();
+  const [inquiries, setInquiries] = useState<CloudInquiry[]>([]);
   const [statusFilter, setStatusFilter] = useState('All');
   const [search, setSearch] = useState('');
-  const [selected, setSelected] = useState<{ inquiry: any; notes: any[] } | null>(null);
+  const [selected, setSelected] = useState<CloudInquiry | null>(null);
   const [newNote, setNewNote] = useState('');
+  const [errMsg, setErrMsg] = useState<string | null>(null);
 
   const load = useCallback(async () => {
-    const qs = new URLSearchParams();
-    if (statusFilter !== 'All') qs.set('status', statusFilter);
-    if (search.trim()) qs.set('q', search.trim());
-    const res = await apiFetch(`/api/admin/inquiries?${qs.toString()}`);
-    if (res.ok) {
-      const json = await res.json();
-      setInquiries(json.inquiries || []);
-      setTeam(json.team || []);
+    setErrMsg(null);
+    try {
+      const list = await listAllFirestoreInquiries();
+      setInquiries(list);
+    } catch (err) {
+      setErrMsg(err instanceof Error ? err.message : 'Unable to load inquiries from Firestore.');
     }
-  }, [apiFetch, statusFilter, search]);
+  }, [listAllFirestoreInquiries]);
 
   useEffect(() => {
     void load();
   }, [load]);
 
-  const openDetail = async (id: number) => {
-    const res = await apiFetch(`/api/admin/inquiries/${id}`);
-    if (res.ok) {
-      setSelected(await res.json());
+  const filtered = inquiries.filter((inq) => {
+    if (statusFilter !== 'All' && inq.status !== statusFilter) return false;
+    if (search.trim()) {
+      const q = search.trim().toLowerCase();
+      const hay = `${inq.referenceCode} ${inq.fullName} ${inq.companyName || ''} ${inq.country} ${inq.productName}`.toLowerCase();
+      if (!hay.includes(q)) return false;
     }
-  };
+    return true;
+  });
 
-  const updateStatus = async (id: number, status: string, assigned_to?: number | null) => {
-    await apiFetch(`/api/admin/inquiries/${id}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ status, assigned_to }),
-    });
+  const updateStatus = async (id: string, status: string) => {
+    await updateInquiryStatusInFirestore(id, status);
     await load();
-    if (selected?.inquiry.id === id) {
-      await openDetail(id);
+    if (selected?.id === id) {
+      setSelected((prev) => (prev ? { ...prev, status } : null));
     }
   };
 
   const addNote = async () => {
     if (!selected || !newNote.trim()) return;
-    await apiFetch(`/api/admin/inquiries/${selected.inquiry.id}/notes`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ note: newNote }),
-    });
+    const prefix = selected.additionalMessage ? `${selected.additionalMessage}\n` : '';
+    const updated = `${prefix}[Admin Note ${new Date().toISOString().slice(0, 10)}]: ${newNote.trim()}`;
+    await updateInquiryStatusInFirestore(selected.id, selected.status, updated);
     setNewNote('');
-    await openDetail(selected.inquiry.id);
+    setSelected({ ...selected, additionalMessage: updated });
+    await load();
   };
 
-  const exportCsv = async () => {
-    const res = await apiFetch('/api/admin/inquiries/export/csv');
-    if (res.ok) {
-      const blob = await res.blob();
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = 'theraya-inquiries.csv';
-      a.click();
-      URL.revokeObjectURL(url);
-    }
+  const handleDelete = async (id: string) => {
+    await deleteInquiryFromFirestore(id);
+    if (selected?.id === id) setSelected(null);
+    await load();
+  };
+
+  const exportCsv = () => {
+    const csv = buildCsv(
+      ['Reference', 'Buyer Name', 'Company', 'Email', 'Phone', 'Country', 'Product', 'Quantity', 'Status'],
+      filtered.map((i) => [
+        i.referenceCode,
+        i.fullName,
+        i.companyName || '',
+        i.businessEmail,
+        i.phoneWhatsapp || '',
+        i.country,
+        i.productName,
+        i.quantityRequired,
+        i.status,
+      ])
+    );
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'theraya-inquiries.csv';
+    a.click();
+    URL.revokeObjectURL(url);
   };
 
   const STATUSES = ['New', 'Contacted', 'Qualified', 'Quotation Sent', 'Negotiation', 'Won', 'Lost'];
@@ -484,17 +830,23 @@ export const AdminInquiriesPanel: React.FC<{
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="font-serif-display text-2xl font-semibold text-[#292426]">B2B Inquiries & CRM</h2>
-          <p className="text-xs text-[#777174]">Track buyer quotes, internal notes, pipeline stages, and export records.</p>
+          <h2 className="font-serif-display text-2xl font-semibold text-[#292426]">B2B Inquiries &amp; CRM</h2>
+          <p className="text-xs text-[#777174]">Track buyer quotes, CRM notes, pipeline stages, and export CSV from Cloud Firestore.</p>
         </div>
         <button
           type="button"
-          onClick={() => void exportCsv()}
+          onClick={exportCsv}
           className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg border border-[#EAD9D6] bg-white text-xs font-medium text-[#292426] hover:bg-[#FAF2F1]"
         >
           <Download className="w-4 h-4 text-[#6E202A]" /> Export CSV
         </button>
       </div>
+
+      {errMsg && (
+        <div role="alert" className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-800">
+          {errMsg}
+        </div>
+      )}
 
       <div className="flex flex-wrap items-center gap-3">
         <div className="relative">
@@ -513,7 +865,11 @@ export const AdminInquiriesPanel: React.FC<{
           className="px-3 py-2 rounded-lg border border-[#EAD9D6] text-xs bg-white"
         >
           <option value="All">All Pipeline Stages</option>
-          {STATUSES.map((st) => <option key={st} value={st}>{st}</option>)}
+          {STATUSES.map((st) => (
+            <option key={st} value={st}>
+              {st}
+            </option>
+          ))}
         </select>
       </div>
 
@@ -523,35 +879,45 @@ export const AdminInquiriesPanel: React.FC<{
             <tr>
               <th className="px-4 py-3">Reference</th>
               <th className="px-4 py-3">Buyer / Company</th>
-              <th className="px-4 py-3">Product & Qty</th>
+              <th className="px-4 py-3">Product &amp; Qty</th>
               <th className="px-4 py-3">Status</th>
               <th className="px-4 py-3 text-right">Actions</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-[#EFE3E1]">
-            {inquiries.map((inq) => (
+            {filtered.map((inq) => (
               <tr key={inq.id}>
-                <td className="px-4 py-3 font-mono text-[#6E202A]">{inq.reference_code}</td>
+                <td className="px-4 py-3 font-mono text-[#6E202A]">{inq.referenceCode}</td>
                 <td className="px-4 py-3">
-                  <div className="font-medium text-[#292426]">{inq.full_name}</div>
-                  <div className="text-[11px] text-[#777174]">{inq.company_name} · {inq.country}</div>
+                  <div className="font-medium text-[#292426]">{inq.fullName}</div>
+                  <div className="text-[11px] text-[#777174]">
+                    {inq.companyName || inq.businessEmail} · {inq.country}
+                  </div>
                 </td>
                 <td className="px-4 py-3">
-                  <div>{inq.product_name || '-'}</div>
-                  <div className="text-[11px] text-[#777174]">{inq.quantity_required}</div>
+                  <div>{inq.productName || '-'}</div>
+                  <div className="text-[11px] text-[#777174]">{inq.quantityRequired}</div>
                 </td>
                 <td className="px-4 py-3">
                   <select
-                    aria-label={`Status for ${inq.reference_code}`}
+                    aria-label={`Status for ${inq.referenceCode}`}
                     value={inq.status}
-                    onChange={(e) => void updateStatus(inq.id, e.target.value, inq.assigned_to)}
+                    onChange={(e) => void updateStatus(inq.id, e.target.value)}
                     className="px-2 py-1 rounded border border-[#EAD9D6] bg-white text-xs"
                   >
-                    {STATUSES.map((st) => <option key={st} value={st}>{st}</option>)}
+                    {STATUSES.map((st) => (
+                      <option key={st} value={st}>
+                        {st}
+                      </option>
+                    ))}
                   </select>
                 </td>
-                <td className="px-4 py-3 text-right space-x-2">
-                  <button type="button" onClick={() => void openDetail(inq.id)} className="text-[#6E202A] hover:underline font-medium">
+                <td className="px-4 py-3 text-right space-x-2 whitespace-nowrap">
+                  <button
+                    type="button"
+                    onClick={() => setSelected(inq)}
+                    className="text-[#6E202A] hover:underline font-medium"
+                  >
                     <Eye className="w-3.5 h-3.5 inline mr-1" /> Inspect
                   </button>
                   <button
@@ -561,57 +927,80 @@ export const AdminInquiriesPanel: React.FC<{
                   >
                     <FilePlus2 className="w-3.5 h-3.5 inline mr-1" /> Quote
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleDelete(inq.id)}
+                    aria-label={`Delete inquiry ${inq.referenceCode}`}
+                    className="text-rose-600 hover:underline"
+                  >
+                    <Trash2 className="w-3.5 h-3.5 inline" />
+                  </button>
                 </td>
               </tr>
             ))}
-            {inquiries.length === 0 && (
+            {filtered.length === 0 && (
               <tr>
-                <td colSpan={5} className="px-4 py-8 text-center text-[#777174]">No matching inquiries found.</td>
+                <td colSpan={5} className="px-4 py-8 text-center text-[#777174]">
+                  No matching inquiries found in Cloud Firestore.
+                </td>
               </tr>
             )}
           </tbody>
         </table>
       </div>
 
-      {/* Inquiry Detail Drawer */}
       {selected && (
         <div className="fixed inset-0 z-50 bg-black/40 flex justify-end">
           <div className="bg-white w-full max-w-lg h-full p-6 overflow-y-auto space-y-5 border-l border-[#EAD9D6]">
             <div className="flex items-center justify-between border-b border-[#EFE3E1] pb-3">
               <div>
-                <div className="font-mono text-xs text-[#6E202A]">{selected.inquiry.reference_code}</div>
-                <h3 className="font-serif-display text-2xl font-semibold">{selected.inquiry.company_name || selected.inquiry.full_name}</h3>
+                <div className="font-mono text-xs text-[#6E202A]">{selected.referenceCode}</div>
+                <h3 className="font-serif-display text-2xl font-semibold">
+                  {selected.companyName || selected.fullName}
+                </h3>
               </div>
-              <button type="button" onClick={() => setSelected(null)} aria-label="Close inquiry drawer"><X className="w-5 h-5" /></button>
+              <button type="button" onClick={() => setSelected(null)} aria-label="Close inquiry drawer">
+                <X className="w-5 h-5" />
+              </button>
             </div>
             <div className="grid grid-cols-2 gap-3 text-xs bg-[#FAF2F1] p-4 rounded-xl">
-              <div><strong>Buyer:</strong> {selected.inquiry.full_name}</div>
-              <div><strong>Email:</strong> {selected.inquiry.business_email}</div>
-              <div><strong>Phone:</strong> {selected.inquiry.phone_whatsapp || '-'}</div>
-              <div><strong>Country:</strong> {selected.inquiry.country || '-'}</div>
-              <div><strong>Product:</strong> {selected.inquiry.product_name || '-'}</div>
-              <div><strong>Grade:</strong> {selected.inquiry.product_grade || '-'}</div>
-              <div><strong>Quantity:</strong> {selected.inquiry.quantity_required || '-'}</div>
-              <div><strong>Destination:</strong> {selected.inquiry.shipping_destination || '-'}</div>
-              <div className="col-span-2"><strong>Packaging:</strong> {selected.inquiry.packaging_requirements || '-'}</div>
-              <div className="col-span-2"><strong>Private Label:</strong> {selected.inquiry.private_label_required ? 'Yes' : 'No'}</div>
-              <div className="col-span-2"><strong>Message:</strong> {selected.inquiry.additional_message || '-'}</div>
-            </div>
-
-            <div className="flex items-center gap-3 text-xs">
-              <label className="font-semibold">Assign Team:</label>
-              <select
-                value={selected.inquiry.assigned_to || ''}
-                onChange={(e) => void updateStatus(selected.inquiry.id, selected.inquiry.status, e.target.value ? Number(e.target.value) : null)}
-                className="px-3 py-1.5 rounded-lg border border-[#EAD9D6] bg-white"
-              >
-                <option value="">Unassigned</option>
-                {team.map((u) => <option key={u.id} value={u.id}>{u.full_name}</option>)}
-              </select>
+              <div>
+                <strong>Buyer:</strong> {selected.fullName}
+              </div>
+              <div>
+                <strong>Email:</strong> {selected.businessEmail}
+              </div>
+              <div>
+                <strong>Phone:</strong> {selected.phoneWhatsapp || '-'}
+              </div>
+              <div>
+                <strong>Country:</strong> {selected.country || '-'}
+              </div>
+              <div>
+                <strong>Product:</strong> {selected.productName || '-'}
+              </div>
+              <div>
+                <strong>Grade:</strong> {selected.productGrade || '-'}
+              </div>
+              <div>
+                <strong>Quantity:</strong> {selected.quantityRequired || '-'}
+              </div>
+              <div>
+                <strong>Destination:</strong> {selected.shippingDestination || '-'}
+              </div>
+              <div className="col-span-2">
+                <strong>Packaging:</strong> {selected.packagingRequirements || '-'}
+              </div>
+              <div className="col-span-2">
+                <strong>Private Label:</strong> {selected.privateLabelRequired ? 'Yes' : 'No'}
+              </div>
+              <div className="col-span-2 whitespace-pre-line">
+                <strong>Message &amp; Notes:</strong> {selected.additionalMessage || '-'}
+              </div>
             </div>
 
             <div className="space-y-3 pt-2 border-t border-[#EFE3E1]">
-              <div className="text-xs font-semibold uppercase tracking-wider text-[#292426]">Internal CRM Notes</div>
+              <div className="text-xs font-semibold uppercase tracking-wider text-[#292426]">Append CRM Note</div>
               <div className="flex gap-2">
                 <input
                   value={newNote}
@@ -619,20 +1008,13 @@ export const AdminInquiriesPanel: React.FC<{
                   placeholder="Add internal follow-up note..."
                   className="flex-1 px-3 py-2 rounded-lg border border-[#EAD9D6] text-xs"
                 />
-                <button type="button" onClick={() => void addNote()} className="px-4 py-2 rounded-lg bg-[#6E202A] text-white text-xs font-medium">
+                <button
+                  type="button"
+                  onClick={() => void addNote()}
+                  className="px-4 py-2 rounded-lg bg-[#6E202A] text-white text-xs font-medium"
+                >
                   Add Note
                 </button>
-              </div>
-              <div className="space-y-2">
-                {selected.notes.map((n) => (
-                  <div key={n.id} className="p-3 rounded-lg bg-[#FAF2F1]/70 border border-[#EFE3E1] text-xs">
-                    <div className="flex justify-between text-[11px] text-[#777174] mb-1">
-                      <span className="font-semibold text-[#292426]">{n.author_name}</span>
-                      <span className="tabular-nums">{n.created_at}</span>
-                    </div>
-                    <p>{n.note}</p>
-                  </div>
-                ))}
               </div>
             </div>
           </div>
@@ -646,15 +1028,15 @@ export const AdminInquiriesPanel: React.FC<{
 // 4. QUOTATION MANAGEMENT + PDF
 // =======================================
 export const AdminQuotationsPanel: React.FC<{
-  apiFetch: ApiFetchFn;
-  prefillInquiry?: any | null;
+  prefillInquiry?: CloudInquiry | null;
   onClearPrefill?: () => void;
-}> = ({ apiFetch, prefillInquiry, onClearPrefill }) => {
-  const [quotations, setQuotations] = useState<any[]>([]);
+}> = ({ prefillInquiry, onClearPrefill }) => {
+  const { listAllFirestoreQuotations, issueQuotationInFirestore, updateQuotationStatusInFirestore } = useFirebase();
+  const [quotations, setQuotations] = useState<CloudQuotation[]>([]);
   const [showBuilder, setShowBuilder] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [draft, setDraft] = useState({
-    inquiry_id: null as number | null,
+    buyer_uid: 'guest',
     buyer_name: '',
     buyer_company: '',
     buyer_email: '',
@@ -671,12 +1053,13 @@ export const AdminQuotationsPanel: React.FC<{
   });
 
   const load = useCallback(async () => {
-    const res = await apiFetch('/api/admin/quotations');
-    if (res.ok) {
-      const json = await res.json();
-      setQuotations(json.quotations || []);
+    try {
+      const list = await listAllFirestoreQuotations();
+      setQuotations(list);
+    } catch {
+      setQuotations([]);
     }
-  }, [apiFetch]);
+  }, [listAllFirestoreQuotations]);
 
   useEffect(() => {
     void load();
@@ -686,15 +1069,15 @@ export const AdminQuotationsPanel: React.FC<{
     if (prefillInquiry) {
       setDraft((prev) => ({
         ...prev,
-        inquiry_id: prefillInquiry.id,
-        buyer_name: prefillInquiry.full_name || '',
-        buyer_company: prefillInquiry.company_name || '',
-        buyer_email: prefillInquiry.business_email || '',
+        buyer_uid: prefillInquiry.ownerUid || 'guest',
+        buyer_name: prefillInquiry.fullName || '',
+        buyer_company: prefillInquiry.companyName || '',
+        buyer_email: prefillInquiry.businessEmail || '',
         buyer_country: prefillInquiry.country || '',
         items: [
           {
-            product_name: prefillInquiry.product_name || 'Pink Salt Fine',
-            grade: prefillInquiry.product_grade || 'Standard Export Grade',
+            product_name: prefillInquiry.productName || 'Pink Salt Fine',
+            grade: prefillInquiry.productGrade || 'Standard Export Grade',
             quantity: 24,
             unit: 'MT',
             unit_price: 295,
@@ -721,28 +1104,66 @@ export const AdminQuotationsPanel: React.FC<{
 
   const createQuote = async (e: React.FormEvent) => {
     e.preventDefault();
-    const res = await apiFetch('/api/admin/quotations', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(draft),
-    });
-    const json = await res.json();
-    if (res.ok) {
-      setNotice(`Quotation ${json.quoteNumber} created.`);
+    const quoteNumber = `QT-${Date.now().toString().slice(-6)}`;
+    try {
+      await issueQuotationInFirestore({
+        quoteNumber,
+        buyerUid: draft.buyer_uid || 'guest',
+        buyerName: draft.buyer_name,
+        buyerCompany: draft.buyer_company,
+        buyerEmail: draft.buyer_email,
+        currency: draft.currency,
+        incoterms: draft.incoterms,
+        totalAmount: totals.totalAmount,
+        items: draft.items.map((it) => ({
+          ...it,
+          line_total: computeLineTotal(it.quantity, it.unit_price),
+        })),
+        notes: `${draft.notes}\nPayment Terms: ${draft.payment_terms}`,
+        validUntil: draft.validity_date,
+        status: 'Draft',
+      });
+      setNotice(`Quotation ${quoteNumber} saved in Firebase Firestore.`);
       setShowBuilder(false);
       await load();
-    } else {
-      setNotice(json.error || 'Unable to create quotation.');
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : 'Unable to save quotation.');
     }
   };
 
-  const markSent = async (id: number) => {
-    const res = await apiFetch(`/api/admin/quotations/${id}/send`, { method: 'POST' });
-    const json = await res.json();
-    if (res.ok) {
-      setNotice(json.message);
-      await load();
-    }
+  const markSent = async (q: CloudQuotation) => {
+    await updateQuotationStatusInFirestore(q.id, 'Sent');
+    setNotice(`Quotation ${q.quoteNumber} marked Sent to buyer.`);
+    await load();
+  };
+
+  const toPdfPayload = (q: CloudQuotation): QuotationPdfPayload => {
+    const items = (q.items || []).map((it) => ({
+      product_name: String(it.product_name || 'Himalayan Pink Salt'),
+      grade: String(it.grade || '-'),
+      quantity: Number(it.quantity || 1),
+      unit: String(it.unit || 'MT'),
+      unit_price: Number(it.unit_price || q.totalAmount),
+      line_total: Number(it.line_total || q.totalAmount),
+    }));
+    const subtotal = items.reduce((s, it) => s + it.line_total, 0) || q.totalAmount;
+    return {
+      quote_number: q.quoteNumber,
+      validity_date: q.validUntil,
+      buyer_name: q.buyerName,
+      buyer_company: q.buyerCompany,
+      buyer_email: q.buyerEmail,
+      currency: q.currency,
+      incoterms: q.incoterms || 'FOB Karachi',
+      payment_terms: '50% Advance TT, 50% Against B/L',
+      packaging_charges: 0,
+      shipping_charges: Math.max(0, q.totalAmount - subtotal),
+      discount_amount: 0,
+      subtotal,
+      total_amount: q.totalAmount,
+      notes: q.notes,
+      items: items.length > 0 ? items : [{ product_name: 'Himalayan Pink Salt', grade: 'Export Grade', quantity: 1, unit: 'Lot', unit_price: q.totalAmount, line_total: q.totalAmount }],
+    };
   };
 
   return (
@@ -750,7 +1171,7 @@ export const AdminQuotationsPanel: React.FC<{
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="font-serif-display text-2xl font-semibold text-[#292426]">Quotation Management</h2>
-          <p className="text-xs text-[#777174]">Generate formal B2B PDF quotations with itemized shipping & packaging charges.</p>
+          <p className="text-xs text-[#777174]">Generate formal B2B PDF quotations stored directly in Cloud Firestore.</p>
         </div>
         <button
           type="button"
@@ -779,8 +1200,8 @@ export const AdminQuotationsPanel: React.FC<{
               <input required type="email" value={draft.buyer_email} onChange={(e) => setDraft({ ...draft, buyer_email: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-[#EAD9D6]" />
             </div>
             <div>
-              <label className="block font-semibold mb-1">Country</label>
-              <input value={draft.buyer_country} onChange={(e) => setDraft({ ...draft, buyer_country: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-[#EAD9D6]" />
+              <label className="block font-semibold mb-1">Currency</label>
+              <input value={draft.currency} onChange={(e) => setDraft({ ...draft, currency: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-[#EAD9D6]" />
             </div>
             <div>
               <label className="block font-semibold mb-1">Incoterms</label>
@@ -792,7 +1213,6 @@ export const AdminQuotationsPanel: React.FC<{
             </div>
           </div>
 
-          {/* Line Items */}
           <div className="space-y-2">
             <div className="flex items-center justify-between">
               <span className="text-xs font-semibold uppercase">Line Items</span>
@@ -903,25 +1323,27 @@ export const AdminQuotationsPanel: React.FC<{
           <tbody className="divide-y divide-[#EFE3E1]">
             {quotations.map((q) => (
               <tr key={q.id}>
-                <td className="px-4 py-3 font-mono text-[#6E202A]">{q.quote_number}</td>
+                <td className="px-4 py-3 font-mono text-[#6E202A]">{q.quoteNumber}</td>
                 <td className="px-4 py-3">
-                  <div className="font-medium text-[#292426]">{q.buyer_company || q.buyer_name}</div>
-                  <div className="text-[11px] text-[#777174]">{q.buyer_email}</div>
+                  <div className="font-medium text-[#292426]">{q.buyerCompany || q.buyerName}</div>
+                  <div className="text-[11px] text-[#777174]">{q.buyerEmail}</div>
                 </td>
-                <td className="px-4 py-3">{q.incoterms}</td>
-                <td className="px-4 py-3 font-mono tabular-nums font-semibold">{formatMoney(q.total_amount, q.currency)}</td>
+                <td className="px-4 py-3">{q.incoterms || 'FOB Karachi'}</td>
+                <td className="px-4 py-3 font-mono tabular-nums font-semibold">
+                  {formatMoney(q.totalAmount, q.currency)}
+                </td>
                 <td className="px-4 py-3">{q.status}</td>
                 <td className="px-4 py-3 text-right space-x-3">
                   <button
                     type="button"
-                    onClick={() => downloadQuotationPdf(q)}
+                    onClick={() => downloadQuotationPdf(toPdfPayload(q))}
                     className="inline-flex items-center gap-1 text-[#6E202A] font-medium hover:underline"
                   >
                     <Download className="w-3.5 h-3.5" /> PDF
                   </button>
                   <button
                     type="button"
-                    onClick={() => void markSent(q.id)}
+                    onClick={() => void markSent(q)}
                     className="inline-flex items-center gap-1 text-[#292426] font-medium hover:text-[#6E202A]"
                   >
                     <Mail className="w-3.5 h-3.5" /> Mark Sent
@@ -931,7 +1353,9 @@ export const AdminQuotationsPanel: React.FC<{
             ))}
             {quotations.length === 0 && (
               <tr>
-                <td colSpan={6} className="px-4 py-8 text-center text-[#777174]">No quotations generated yet.</td>
+                <td colSpan={6} className="px-4 py-8 text-center text-[#777174]">
+                  No quotations generated yet.
+                </td>
               </tr>
             )}
           </tbody>
@@ -944,20 +1368,37 @@ export const AdminQuotationsPanel: React.FC<{
 // =======================================
 // 5. EXPORT & PACKAGING MANAGEMENT
 // =======================================
-export const AdminExportPanel: React.FC<{ apiFetch: ApiFetchFn }> = ({ apiFetch }) => {
+export const AdminExportPanel: React.FC = () => {
+  const { refreshBootstrap } = useSite();
+  const { isRootAdmin } = useFirebase();
   const [destinations, setDestinations] = useState<any[]>([]);
   const [packaging, setPackaging] = useState<any[]>([]);
-  const [newDest, setNewDest] = useState({ country_name: '', country_code: '', region: 'Europe', shipping_methods: 'Sea Freight (FCL/LCL)', transit_time_days: '20-26 Days', min_order_volume: '1 x 20ft FCL' });
-  const [newPkg, setNewPkg] = useState({ name: '', category_type: 'Retail', sizes_available: '500g, 1kg', material: 'Kraft / PET Pouch', moq: '2,000 Units' });
+  const [newDest, setNewDest] = useState({
+    country_name: '',
+    country_code: '',
+    region: 'Europe',
+    shipping_methods: 'Sea Freight (FCL/LCL)',
+    transit_time_days: '20-26 Days',
+    min_order_volume: '1 x 20ft FCL',
+  });
+  const [newPkg, setNewPkg] = useState({
+    name: '',
+    category_type: 'Retail',
+    sizes_available: '500g, 1kg',
+    material: 'Kraft / PET Pouch',
+    moq: '2,000 Units',
+  });
+  const [errMsg, setErrMsg] = useState<string | null>(null);
+  const [msg, setMsg] = useState<string | null>(null);
 
   const load = useCallback(async () => {
-    const res = await apiFetch('/api/admin/export-management');
-    if (res.ok) {
-      const json = await res.json();
-      setDestinations(json.destinations || []);
-      setPackaging(json.packaging || []);
-    }
-  }, [apiFetch]);
+    const [dests, pkgs] = await Promise.all([
+      listAllExportDestinationsForAdmin(isRootAdmin),
+      listAllPackagingOptionsForAdmin(isRootAdmin),
+    ]);
+    setDestinations(dests);
+    setPackaging(pkgs);
+  }, [isRootAdmin]);
 
   useEffect(() => {
     void load();
@@ -965,36 +1406,61 @@ export const AdminExportPanel: React.FC<{ apiFetch: ApiFetchFn }> = ({ apiFetch 
 
   const addDest = async (e: React.FormEvent) => {
     e.preventDefault();
-    const res = await apiFetch('/api/admin/export-destinations', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(newDest),
-    });
-    if (res.ok) {
+    setErrMsg(null);
+    setMsg(null);
+    try {
+      await saveExportDestinationToFirestore({
+        countryName: newDest.country_name,
+        countryCode: newDest.country_code || newDest.country_name.slice(0, 2).toUpperCase(),
+        region: newDest.region,
+        shippingMethods: newDest.shipping_methods,
+        transitTimeDays: newDest.transit_time_days,
+        minOrderVolume: newDest.min_order_volume,
+      });
       setNewDest({ ...newDest, country_name: '', country_code: '' });
+      setMsg('Export destination saved to Firestore.');
       await load();
+      await refreshBootstrap();
+    } catch (err) {
+      setErrMsg(err instanceof Error ? err.message : 'Failed to add export destination.');
     }
   };
 
   const addPkg = async (e: React.FormEvent) => {
     e.preventDefault();
-    const res = await apiFetch('/api/admin/packaging-options', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...newPkg, private_label_supported: true }),
-    });
-    if (res.ok) {
+    setErrMsg(null);
+    setMsg(null);
+    try {
+      await savePackagingOptionToFirestore({
+        name: newPkg.name,
+        categoryType: newPkg.category_type,
+        sizesAvailable: newPkg.sizes_available,
+        material: newPkg.material,
+        moq: newPkg.moq,
+        privateLabelSupported: true,
+      });
       setNewPkg({ ...newPkg, name: '' });
+      setMsg('Packaging option saved to Firestore.');
       await load();
+      await refreshBootstrap();
+    } catch (err) {
+      setErrMsg(err instanceof Error ? err.message : 'Failed to add packaging format.');
     }
   };
 
   return (
     <div className="space-y-8">
       <div>
-        <h2 className="font-serif-display text-2xl font-semibold text-[#292426]">Export Destinations & Packaging</h2>
+        <h2 className="font-serif-display text-2xl font-semibold text-[#292426]">Export Destinations &amp; Packaging</h2>
         <p className="text-xs text-[#777174]">Manage countries displayed on the Global Reach map and available packaging formats.</p>
       </div>
+
+      {errMsg && (
+        <div role="alert" className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-800">
+          {errMsg}
+        </div>
+      )}
+      {msg && <div className="p-3 rounded-lg bg-[#FAF2F1] border border-[#EAD9D6] text-xs text-[#6E202A]">{msg}</div>}
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <div className="bg-white border border-[#EAD9D6] rounded-xl p-5 space-y-4">
@@ -1007,11 +1473,21 @@ export const AdminExportPanel: React.FC<{ apiFetch: ApiFetchFn }> = ({ apiFetch 
           </form>
           <div className="divide-y divide-[#EFE3E1] text-xs">
             {destinations.map((d) => (
-              <div key={d.id} className="py-2 flex items-center justify-between">
+              <div key={d.slug || d.id} className="py-2 flex items-center justify-between">
                 <div>
                   <span className="font-semibold">{d.country_name}</span> <span className="text-[#777174]">({d.region}) · {d.transit_time_days}</span>
                 </div>
-                <button type="button" onClick={() => apiFetch(`/api/admin/export-destinations/${d.id}`, { method: 'DELETE' }).then(() => load())} className="text-rose-600">
+                <button
+                  type="button"
+                  onClick={() =>
+                    void deleteExportDestinationFromFirestore(d.slug || `${d.country_code}-${d.country_name}`.toLowerCase()).then(async () => {
+                      await load();
+                      await refreshBootstrap();
+                    })
+                  }
+                  aria-label={`Delete ${d.country_name}`}
+                  className="text-rose-600"
+                >
                   <Trash2 className="w-3.5 h-3.5" />
                 </button>
               </div>
@@ -1029,11 +1505,21 @@ export const AdminExportPanel: React.FC<{ apiFetch: ApiFetchFn }> = ({ apiFetch 
           </form>
           <div className="divide-y divide-[#EFE3E1] text-xs">
             {packaging.map((pk) => (
-              <div key={pk.id} className="py-2 flex items-center justify-between">
+              <div key={pk.slug || pk.id} className="py-2 flex items-center justify-between">
                 <div>
                   <span className="font-semibold">{pk.name}</span> <span className="text-[#777174]">· {pk.sizes_available}</span>
                 </div>
-                <button type="button" onClick={() => apiFetch(`/api/admin/packaging-options/${pk.id}`, { method: 'DELETE' }).then(() => load())} className="text-rose-600">
+                <button
+                  type="button"
+                  onClick={() =>
+                    void deletePackagingOptionFromFirestore(pk.slug || slugifyText(pk.name)).then(async () => {
+                      await load();
+                      await refreshBootstrap();
+                    })
+                  }
+                  aria-label={`Delete ${pk.name}`}
+                  className="text-rose-600"
+                >
                   <Trash2 className="w-3.5 h-3.5" />
                 </button>
               </div>

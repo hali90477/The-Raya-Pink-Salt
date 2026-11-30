@@ -1,10 +1,14 @@
 import { initializeApp } from 'firebase/app';
 import { getAuth, GoogleAuthProvider } from 'firebase/auth';
-import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
+import { doc, getDocFromServer, initializeFirestore } from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
 
 const app = initializeApp(firebaseConfig);
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+export const db = initializeFirestore(
+  app,
+  { experimentalAutoDetectLongPolling: true },
+  firebaseConfig.firestoreDatabaseId
+);
 export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
 
@@ -23,10 +27,14 @@ export const BLUEPRINT_LIMITS = {
   countryMax: 100,
   productNameMax: 160,
   categorySlugMax: 80,
-  shortDescriptionMax: 500,
+  categoryNameMax: 120,
+  shortDescriptionMax: 600,
+  fullDescriptionMax: 5000,
   moqMax: 120,
   originMax: 160,
-  primaryImageMax: 300,
+  primaryImageMax: 400,
+  imageUrlMax: 400,
+  fileUrlMax: 500,
   productGradeMax: 120,
   quantityMax: 120,
   packagingMax: 240,
@@ -34,17 +42,29 @@ export const BLUEPRINT_LIMITS = {
   messageMax: 2000,
   titleMax: 200,
   excerptMax: 600,
+  blogContentMax: 20000,
   authorNameMax: 100,
+  seoTitleMax: 160,
+  seoDescMax: 400,
   siteNameMax: 120,
   announcementMax: 300,
   contactPhoneMax: 60,
+  addressMax: 500,
+  analyticsMax: 60,
+  statMax: 30,
   currencyMax: 10,
   incotermsMax: 80,
+  notesMax: 1000,
 } as const;
 
 export function sanitizeId(raw: string, maxLen: number = BLUEPRINT_LIMITS.idMax): string {
-  const cleaned = raw.trim().replace(/[^a-zA-Z0-9_-]/g, '-').replace(/-+/g, '-');
-  return cleaned.slice(0, maxLen) || 'doc';
+  const cleaned = raw
+    .trim()
+    .replace(/[^a-zA-Z0-9_-]/g, '-')
+    .replace(/-+/g, '-')
+    .replace(/^-|-$/g, '');
+  const trimmed = cleaned.slice(0, maxLen);
+  return trimmed.length >= 2 ? trimmed : `${trimmed || 'id'}-doc`.slice(0, maxLen);
 }
 
 export function clampStr(raw: string | undefined | null, maxLen: number): string {
@@ -106,8 +126,10 @@ export function handleFirestoreError(
 async function testConnection(): Promise<void> {
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));
-  } catch {
-    // Firestore offline / connection check in preview environment is safe to suppress
+  } catch (error) {
+    if (error instanceof Error && error.message.includes('the client is offline')) {
+      console.error('Please check your Firebase configuration.');
+    }
   }
 }
 

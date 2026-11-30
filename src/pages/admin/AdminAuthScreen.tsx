@@ -1,42 +1,35 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Lock, ShieldCheck, UserPlus } from 'lucide-react';
+import { Cloud, LogOut, RefreshCw, ShieldAlert } from 'lucide-react';
 import { OfficialLogo } from '../../components/OfficialLogo';
-import type { AdminUser } from '../../types/raya';
+import { useFirebase } from '../../context/FirebaseContext';
+import { ROOT_ADMIN_EMAIL } from '../../firebase';
 
-interface AdminAuthScreenProps {
-  needsSetup: boolean;
-  suggestedEmail?: string;
-  onAuthenticated: (token: string, user: AdminUser) => void;
-}
-
-export const AdminAuthScreen: React.FC<AdminAuthScreenProps> = ({ needsSetup, suggestedEmail, onAuthenticated }) => {
-  const [fullName, setFullName] = useState('');
-  const [email, setEmail] = useState(needsSetup && suggestedEmail ? suggestedEmail : '');
-  const [password, setPassword] = useState('');
+export const AdminAuthScreen: React.FC = () => {
+  const { user, authReady, isFirebaseAdmin, signInWithGoogle, signOutFirebase } = useFirebase();
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleGoogleSignIn = async () => {
     setError(null);
     setSubmitting(true);
     try {
-      const endpoint = needsSetup ? '/api/auth/setup-first-admin' : '/api/auth/login';
-      const payload = needsSetup ? { fullName, email, password } : { email, password };
-      const res = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-      const json = await res.json();
-      if (!res.ok) {
-        setError(json.error || 'Authentication failed.');
-      } else {
-        onAuthenticated(json.token, json.user);
-      }
-    } catch {
-      setError('Network error while authenticating.');
+      await signInWithGoogle();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Google sign-in was cancelled or failed.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleSwitchAccount = async () => {
+    setError(null);
+    setSubmitting(true);
+    try {
+      await signOutFirebase();
+      await signInWithGoogle();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to switch Google account.');
     } finally {
       setSubmitting(false);
     }
@@ -48,15 +41,13 @@ export const AdminAuthScreen: React.FC<AdminAuthScreenProps> = ({ needsSetup, su
         <div className="text-center space-y-2">
           <OfficialLogo variant="auth" className="mx-auto" />
           <p className="text-xs font-semibold uppercase tracking-[0.2em] text-[#BD7770]">
-            {needsSetup ? 'FIRST-RUN ADMINISTRATOR SETUP' : 'ADMINISTRATION PORTAL'}
+            FIREBASE ADMIN PORTAL
           </p>
           <h1 className="font-serif-display text-3xl font-semibold text-[#292426]">
-            {needsSetup ? 'Claim Super Admin Access' : 'Sign In to THE RAYA'}
+            Sign In to THE RAYA
           </h1>
           <p className="text-xs text-[#777174]">
-            {needsSetup
-              ? 'Create the initial Super Admin account to manage products, quotations, and CMS settings.'
-              : 'Enter your administrator credentials to access the export management dashboard.'}
+            Manage products, categories, website settings, blogs, B2B inquiries, and quotations directly on Cloud Firestore.
           </p>
         </div>
 
@@ -66,74 +57,62 @@ export const AdminAuthScreen: React.FC<AdminAuthScreenProps> = ({ needsSetup, su
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="space-y-4">
-          {needsSetup && (
-            <div>
-              <label htmlFor="auth-name" className="block text-xs font-semibold uppercase tracking-wider mb-1">
-                Full Name
-              </label>
-              <input
-                id="auth-name"
-                type="text"
-                required
-                value={fullName}
-                onChange={(e) => setFullName(e.target.value)}
-                placeholder="e.g. Hassan Ali"
-                className="w-full px-3.5 py-2.5 rounded-lg border border-[#EAD9D6] text-sm focus:outline-none focus:ring-2 focus:ring-[#6E202A]"
-              />
+        {user && !isFirebaseAdmin ? (
+          <div className="space-y-4">
+            <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 space-y-2">
+              <div className="flex items-center gap-2 font-semibold">
+                <ShieldAlert className="w-4 h-4 text-amber-700 shrink-0" />
+                Unauthorized Google Account
+              </div>
+              <p>
+                Signed in as <strong>{user.email || 'Unknown user'}</strong>, which is not authorized for THE RAYA admin access.
+              </p>
+              <p className="text-[11px] text-amber-800">
+                Please sign in with root administrator email <strong>{ROOT_ADMIN_EMAIL}</strong> or an authorized team account listed in Firestore admins.
+              </p>
             </div>
-          )}
 
-          <div>
-            <label htmlFor="auth-email" className="block text-xs font-semibold uppercase tracking-wider mb-1">
-              Admin Email
-            </label>
-            <input
-              id="auth-email"
-              type="email"
-              required
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="info@rayapinksalt.store"
-              className="w-full px-3.5 py-2.5 rounded-lg border border-[#EAD9D6] text-sm focus:outline-none focus:ring-2 focus:ring-[#6E202A]"
-            />
+            <div className="flex flex-col sm:flex-row gap-2.5">
+              <button
+                type="button"
+                disabled={submitting || !authReady}
+                onClick={() => void handleSwitchAccount()}
+                className="flex-1 py-2.5 px-4 rounded-lg bg-[#6E202A] hover:bg-[#581820] text-white text-xs font-semibold flex items-center justify-center gap-2 transition-colors disabled:opacity-60"
+              >
+                <RefreshCw className="w-3.5 h-3.5" /> Switch Google Account
+              </button>
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={() => void signOutFirebase()}
+                className="py-2.5 px-4 rounded-lg border border-[#EAD9D6] bg-white text-xs font-medium text-[#6E202A] hover:bg-[#FAF2F1] flex items-center justify-center gap-1.5"
+              >
+                <LogOut className="w-3.5 h-3.5" /> Sign Out
+              </button>
+            </div>
           </div>
-
-          <div>
-            <label htmlFor="auth-password" className="block text-xs font-semibold uppercase tracking-wider mb-1">
-              Password {needsSetup && <span className="font-normal text-[#777174]">(8+ chars, letters & numbers)</span>}
-            </label>
-            <input
-              id="auth-password"
-              type="password"
-              required
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              className="w-full px-3.5 py-2.5 rounded-lg border border-[#EAD9D6] text-sm focus:outline-none focus:ring-2 focus:ring-[#6E202A]"
-            />
+        ) : (
+          <div className="space-y-4">
+            <button
+              type="button"
+              disabled={submitting || !authReady}
+              onClick={() => void handleGoogleSignIn()}
+              className="w-full py-3 rounded-lg bg-[#6E202A] hover:bg-[#581820] text-white text-sm font-semibold flex items-center justify-center gap-2 transition-colors disabled:opacity-60"
+            >
+              <Cloud className="w-4 h-4" />
+              {submitting ? 'Connecting to Firebase...' : 'Sign in with Google'}
+            </button>
+            <p className="text-[11px] text-center text-[#777174]">
+              Protected by Firebase Authentication &amp; Cloud Firestore Security Rules.
+            </p>
           </div>
-
-          <button
-            type="submit"
-            disabled={submitting}
-            className="w-full py-3 rounded-lg bg-[#6E202A] hover:bg-[#581820] text-white text-sm font-semibold flex items-center justify-center gap-2 transition-colors disabled:opacity-60"
-          >
-            {needsSetup ? <UserPlus className="w-4 h-4" /> : <Lock className="w-4 h-4" />}
-            {submitting ? 'Authenticating...' : needsSetup ? 'Create Super Admin & Enter' : 'Sign In'}
-          </button>
-        </form>
+        )}
 
         <div className="pt-4 border-t border-[#EFE3E1] flex items-center justify-between text-xs text-[#777174]">
           <Link to="/" className="hover:text-[#6E202A]">
             ← Public Website
           </Link>
-          {needsSetup ? (
-            <Link to="/install" className="inline-flex items-center gap-1 text-[#6E202A] font-medium hover:underline">
-              <ShieldCheck className="w-3.5 h-3.5" /> Full Setup Wizard
-            </Link>
-          ) : (
-            <span>Session Protected</span>
-          )}
+          <span>Cloud Firestore Backend</span>
         </div>
       </div>
     </div>

@@ -35,6 +35,7 @@ export interface Product {
 
 export interface Certification {
   id: number;
+  slug?: string;
   title: string;
   issuing_organization: string;
   certificate_number: string;
@@ -48,6 +49,7 @@ export interface Certification {
 
 export interface Testimonial {
   id: number;
+  slug?: string;
   customer_name: string;
   company_name: string;
   country: string;
@@ -59,6 +61,7 @@ export interface Testimonial {
 
 export interface ExportDestination {
   id: number;
+  slug?: string;
   country_name: string;
   country_code: string;
   region: string;
@@ -73,6 +76,7 @@ export interface ExportDestination {
 
 export interface PackagingOption {
   id: number;
+  slug?: string;
   name: string;
   category_type: string;
   sizes_available: string;

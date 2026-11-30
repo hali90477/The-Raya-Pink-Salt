@@ -2,47 +2,44 @@ import React, { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { ArrowLeft, ArrowRight } from 'lucide-react';
 import { SafeImage } from '../../components/SafeImage';
+import { useFirebase } from '../../context/FirebaseContext';
 import { useSite } from '../../context/SiteContext';
-import { fetchWithRetry } from '../../utils/safeFetch';
+import { fetchBlogPostFromFirestore } from '../../services/firestoreBackend';
 import type { BlogPost } from '../../types/raya';
 
 export const BlogDetailPage: React.FC = () => {
   const { slug } = useParams<{ slug: string }>();
   const { data } = useSite();
+  const { isRootAdmin } = useFirebase();
   const [post, setPost] = useState<BlogPost | null>(null);
   const [related, setRelated] = useState<BlogPost[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    const controller = new AbortController();
+    let active = true;
     const load = async () => {
       setLoading(true);
       try {
-        const res = await fetchWithRetry(`/api/public/blog/${encodeURIComponent(slug || '')}`, {
-          signal: controller.signal,
-        });
-        if (res.ok && !controller.signal.aborted) {
-          const json = await res.json();
-          setPost(json.post);
-          setRelated(json.related || []);
-          if (json.post?.seo_title) document.title = json.post.seo_title;
-        }
-      } catch (err) {
-        if (err instanceof DOMException && err.name === 'AbortError') return;
-        const fallback = data?.blogPosts?.find((p) => p.slug === slug);
-        if (fallback) {
+        const res = await fetchBlogPostFromFirestore(slug || '', isRootAdmin);
+        if (!active) return;
+        if (res.post) {
+          setPost(res.post);
+          setRelated(res.related);
+          if (res.post.seo_title) document.title = res.post.seo_title;
+        } else {
+          const fallback = data?.blogPosts?.find((p) => p.slug === slug) || null;
           setPost(fallback);
           setRelated((data?.blogPosts || []).filter((p) => p.slug !== slug).slice(0, 3));
         }
       } finally {
-        if (!controller.signal.aborted) setLoading(false);
+        if (active) setLoading(false);
       }
     };
     void load();
     return () => {
-      controller.abort();
+      active = false;
     };
-  }, [slug, data?.blogPosts]);
+  }, [slug, isRootAdmin, data?.blogPosts]);
 
   if (loading) {
     return <div className="max-w-3xl mx-auto px-4 py-20 text-center text-[#777174]">Loading article...</div>;

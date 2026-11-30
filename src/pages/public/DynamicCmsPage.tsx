@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ChevronDown } from 'lucide-react';
-import { fetchWithRetry } from '../../utils/safeFetch';
+import { fetchCmsPageFromFirestore } from '../../services/firestoreBackend';
 
 interface DynamicCmsPageProps {
   slug: string;
@@ -15,26 +15,23 @@ export const DynamicCmsPage: React.FC<DynamicCmsPageProps> = ({ slug, fallbackTi
   const [openFaq, setOpenFaq] = useState<number | null>(0);
 
   useEffect(() => {
-    const controller = new AbortController();
+    let active = true;
     const load = async () => {
       setLoading(true);
       try {
-        const res = await fetchWithRetry(`/api/public/pages/${encodeURIComponent(slug)}`, { signal: controller.signal });
-        if (res.ok && !controller.signal.aborted) {
-          const json = await res.json();
-          setPageTitle(json.page?.page_title || fallbackTitle);
-          if (json.page?.seo_title) document.title = json.page.seo_title;
-          setContent(json.page?.content_json ? JSON.parse(json.page.content_json) : {});
+        const page = await fetchCmsPageFromFirestore(slug);
+        if (page && active) {
+          setPageTitle(page.page_title || fallbackTitle);
+          if (page.seo_title) document.title = page.seo_title;
+          setContent(page.content || {});
         }
-      } catch (err) {
-        if (err instanceof DOMException && err.name === 'AbortError') return;
       } finally {
-        if (!controller.signal.aborted) setLoading(false);
+        if (active) setLoading(false);
       }
     };
     void load();
     return () => {
-      controller.abort();
+      active = false;
     };
   }, [slug, fallbackTitle]);
 

@@ -17,8 +17,12 @@ const APP_ROOT =
 const DATA_DIR = path.resolve(APP_ROOT, 'data');
 const UPLOADS_DIR = path.resolve(APP_ROOT, 'uploads');
 const MIGRATIONS_DIR = path.resolve(APP_ROOT, 'server', 'migrations');
-const DB_PATH = path.join(DATA_DIR, 'theraya.db');
+const DEFAULT_DB_PATH = path.join(DATA_DIR, 'theraya.db');
 const INSTALL_LOCK_PATH = path.join(DATA_DIR, '.install.lock');
+
+function getDbPath(): string {
+  return process.env.SQLITE_DB_PATH ? path.resolve(process.env.SQLITE_DB_PATH) : DEFAULT_DB_PATH;
+}
 
 export interface RunResult {
   lastInsertRowid: number;
@@ -101,6 +105,7 @@ function translateSqlForMysql(sql: string): string {
 
 let dbInstance: DbClient | null = null;
 let mysqlPool: Pool | null = null;
+let sqliteRawDb: DatabaseSyncType | null = null;
 
 function createMysqlClient(pool: Pool): DbClient {
   return {
@@ -205,12 +210,48 @@ export function getDb(): DbClient {
         }`
       );
     }
-    const rawDb = new DatabaseSync(DB_PATH);
+    const dbPath = getDbPath();
+    fs.mkdirSync(path.dirname(dbPath), { recursive: true });
+    const rawDb = new DatabaseSync(dbPath);
     rawDb.exec('PRAGMA foreign_keys = ON;');
+    rawDb.exec('PRAGMA busy_timeout = 5000;');
     rawDb.exec('PRAGMA journal_mode = WAL;');
+    rawDb.exec('PRAGMA synchronous = NORMAL;');
+    rawDb.exec('PRAGMA wal_autocheckpoint = 100;');
+    sqliteRawDb = rawDb;
     dbInstance = createSqliteClient(rawDb);
   }
   return dbInstance;
+}
+
+export function checkpointDb(): void {
+  if (!sqliteRawDb) return;
+  try {
+    sqliteRawDb.exec('PRAGMA wal_checkpoint(TRUNCATE);');
+  } catch {
+    // busy_timeout handles lock contention; non-fatal if another query is mid-read
+  }
+}
+
+export async function closeDb(): Promise<void> {
+  if (sqliteRawDb) {
+    try {
+      sqliteRawDb.exec('PRAGMA wal_checkpoint(TRUNCATE);');
+      sqliteRawDb.close();
+    } catch {
+      // ignore close errors
+    }
+    sqliteRawDb = null;
+  }
+  if (mysqlPool) {
+    try {
+      await mysqlPool.end();
+    } catch {
+      // ignore pool shutdown errors
+    }
+    mysqlPool = null;
+  }
+  dbInstance = null;
 }
 
 export async function testMysqlConnection(cfg: {
@@ -287,6 +328,7 @@ export async function runMigrations(): Promise<string[]> {
     newlyApplied.push(file);
   }
 
+  checkpointDb();
   return newlyApplied;
 }
 
@@ -314,7 +356,7 @@ export function getPaths() {
     DATA_DIR,
     UPLOADS_DIR,
     MIGRATIONS_DIR,
-    DB_PATH,
+    DB_PATH: getDbPath(),
     INSTALL_LOCK_PATH,
   };
 }

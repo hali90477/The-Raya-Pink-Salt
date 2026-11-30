@@ -2,7 +2,7 @@ import 'dotenv/config';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import fs from 'node:fs';
 import path from 'node:path';
-import { ensureAppDirectories, getDb, getPaths, runMigrations } from './server/db.ts';
+import { checkpointDb, closeDb, ensureAppDirectories, getDb, getPaths, runMigrations } from './server/db.ts';
 import { asyncHandler } from './server/auth.ts';
 import { seedInitialData } from './server/seed.ts';
 import { publicRouter } from './server/routes/public.ts';
@@ -17,6 +17,7 @@ async function startServer() {
     dbDialect = getDb().dialect;
     await runMigrations();
     await seedInitialData();
+    checkpointDb();
   } catch (err) {
     startupDbError = err instanceof Error ? err.message : String(err);
     console.error('[THE RAYA] Startup database error:', startupDbError);
@@ -104,6 +105,18 @@ async function startServer() {
   });
 
   app.use('/api', (req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('Expires', '0');
+
+    if (req.method !== 'GET' && req.method !== 'HEAD' && req.method !== 'OPTIONS') {
+      res.on('finish', () => {
+        if (res.statusCode < 500) {
+          checkpointDb();
+        }
+      });
+    }
+
     if (startupDbError && req.path !== '/health') {
       res.status(503).json({ error: startupDbError });
       return;
@@ -162,9 +175,22 @@ async function startServer() {
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
+  const server = app.listen(PORT, '0.0.0.0', () => {
     console.log(`THE RAYA server listening on http://localhost:${PORT} (DB: ${dbDialect})`);
   });
+
+  const gracefulShutdown = (signal: string) => {
+    console.log(`[THE RAYA] Received ${signal}, flushing database and shutting down...`);
+    server.close(() => {
+      void closeDb().finally(() => process.exit(0));
+    });
+    setTimeout(() => {
+      void closeDb().finally(() => process.exit(0));
+    }, 3000).unref();
+  };
+
+  process.on('SIGINT', () => gracefulShutdown('SIGINT'));
+  process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
 }
 
 startServer().catch((err) => {

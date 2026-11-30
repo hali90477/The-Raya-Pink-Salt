@@ -1,11 +1,9 @@
-import React, { useEffect, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { ArrowRight, Package, Search } from 'lucide-react';
 import { SafeImage } from '../../components/SafeImage';
 import { LoadingScreen } from '../../components/LoadingScreen';
 import { useSite } from '../../context/SiteContext';
-import { fetchWithRetry } from '../../utils/safeFetch';
-import type { Product, ProductCategory } from '../../types/raya';
 
 function parseList(raw: string): string[] {
   try {
@@ -17,43 +15,33 @@ function parseList(raw: string): string[] {
 }
 
 export const ProductsPage: React.FC = () => {
-  const { data } = useSite();
+  const { data, loading } = useSite();
   const [searchParams, setSearchParams] = useSearchParams();
-  const [products, setProducts] = useState<Product[]>([]);
-  const [categories, setCategories] = useState<ProductCategory[]>([]);
-  const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState(searchParams.get('q') || '');
   const [sort, setSort] = useState(searchParams.get('sort') || 'default');
   const activeCategory = searchParams.get('category') || 'all';
 
-  useEffect(() => {
-    const controller = new AbortController();
-    const load = async () => {
-      setLoading(true);
-      const params = new URLSearchParams();
-      if (activeCategory !== 'all') params.set('category', activeCategory);
-      if (search.trim()) params.set('q', search.trim());
-      if (sort !== 'default') params.set('sort', sort);
-      try {
-        const res = await fetchWithRetry(`/api/public/products?${params.toString()}`, { signal: controller.signal });
-        if (res.ok && !controller.signal.aborted) {
-          const json = await res.json();
-          setProducts(json.products || []);
-          setCategories(json.categories || []);
-        }
-      } catch (err) {
-        if (err instanceof DOMException && err.name === 'AbortError') return;
-        if (data?.products) setProducts(data.products);
-        if (data?.categories) setCategories(data.categories);
-      } finally {
-        if (!controller.signal.aborted) setLoading(false);
+  const categories = useMemo(() => data?.categories || [], [data?.categories]);
+
+  const products = useMemo(() => {
+    const all = (data?.products || []).filter((p) => p.is_published !== 0);
+    const q = search.trim().toLowerCase();
+    const filtered = all.filter((p) => {
+      if (activeCategory !== 'all' && p.category_slug !== activeCategory) return false;
+      if (q) {
+        const hay = `${p.name} ${p.short_description} ${p.grades_json} ${p.category_name || ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
       }
-    };
-    void load();
-    return () => {
-      controller.abort();
-    };
-  }, [activeCategory, search, sort, data?.products, data?.categories]);
+      return true;
+    });
+    if (sort === 'name_asc') {
+      return [...filtered].sort((a, b) => a.name.localeCompare(b.name));
+    }
+    if (sort === 'popular') {
+      return [...filtered].sort((a, b) => (b.featured - a.featured) || (a.sort_order - b.sort_order));
+    }
+    return filtered;
+  }, [data?.products, activeCategory, search, sort]);
 
   const selectCategory = (slug: string) => {
     const next = new URLSearchParams(searchParams);
