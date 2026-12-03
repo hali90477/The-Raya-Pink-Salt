@@ -20,6 +20,8 @@ import {
   Search,
   Settings,
   Shield,
+  Sparkles,
+  Truck,
   Users,
   X,
 } from 'lucide-react';
@@ -48,11 +50,18 @@ import {
   AdminUsersPanel,
 } from './AdminSystemModules';
 
+import { AdminProductPackagingPanel } from './AdminProductPackagingPanel';
+import { AdminShippingPanel } from './AdminShippingPanel';
+import { AdminCustomizationPanel } from './AdminCustomizationPanel';
+
 type AdminTabId =
   | 'overview'
   | 'inquiries'
+  | 'customization'
   | 'quotations'
   | 'products'
+  | 'product-packaging'
+  | 'shipping'
   | 'export'
   | 'builder'
   | 'content'
@@ -77,8 +86,11 @@ interface NavTabDef {
 const ADMIN_TABS: NavTabDef[] = [
   { id: 'overview', label: 'Dashboard', group: 'Operations', icon: BarChart3 },
   { id: 'inquiries', label: 'Inquiries & CRM', group: 'Operations', icon: Inbox },
+  { id: 'customization', label: 'Private Label Briefs', group: 'Operations', icon: Sparkles },
   { id: 'quotations', label: 'Quotations & PDF', group: 'Operations', icon: FileSpreadsheet },
   { id: 'products', label: 'Products & Catalog', group: 'Operations', icon: Package },
+  { id: 'product-packaging', label: 'Product Packaging', group: 'Operations', icon: LayoutGrid },
+  { id: 'shipping', label: 'Shipping & Freight', group: 'Operations', icon: Truck },
   { id: 'export', label: 'Export & Packaging', group: 'Operations', icon: Globe },
   { id: 'builder', label: 'Page Builder', group: 'CMS & Design', icon: LayoutGrid },
   { id: 'content', label: 'Content & Pages', group: 'CMS & Design', icon: FileText },
@@ -254,6 +266,7 @@ export const AdminDashboardPage: React.FC = () => {
               }}
             />
           )}
+          {activeTab === 'customization' && <AdminCustomizationPanel />}
           {activeTab === 'quotations' && (
             <AdminQuotationsPanel
               prefillInquiry={prefillInquiry}
@@ -261,6 +274,8 @@ export const AdminDashboardPage: React.FC = () => {
             />
           )}
           {activeTab === 'products' && <AdminProductsPanel />}
+          {activeTab === 'product-packaging' && <AdminProductPackagingPanel />}
+          {activeTab === 'shipping' && <AdminShippingPanel />}
           {activeTab === 'export' && <AdminExportPanel />}
           {activeTab === 'builder' && <AdminContentBuilderPanel mode="builder" />}
           {activeTab === 'content' && <AdminContentBuilderPanel mode="content" />}

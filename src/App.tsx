@@ -20,6 +20,7 @@ import { ExportPage } from './pages/public/ExportPage';
 import { HomePage } from './pages/public/HomePage';
 import { NotFoundPage } from './pages/public/NotFoundPage';
 import { PackagingPage } from './pages/public/PackagingPage';
+import { PrivateLabelPage } from './pages/public/PrivateLabelPage';
 import { ProductDetailPage } from './pages/public/ProductDetailPage';
 import { ProductsPage } from './pages/public/ProductsPage';
 import { QualityPage } from './pages/public/QualityPage';
@@ -59,6 +60,7 @@ const PublicRoutes: React.FC = () => (
       <Route path="/why-pink-salt" element={<WhyPinkSaltPage />} />
       <Route path="/export" element={<ExportPage />} />
       <Route path="/packaging" element={<PackagingPage />} />
+      <Route path="/private-label" element={<PrivateLabelPage />} />
       <Route path="/quality" element={<QualityPage />} />
       <Route path="/resources" element={<BlogListPage />} />
       <Route path="/resources/:slug" element={<BlogDetailPage />} />

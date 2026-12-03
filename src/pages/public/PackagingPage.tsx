@@ -88,14 +88,28 @@ export const PackagingPage: React.FC = () => {
                 />
               </div>
             </div>
-            <Link
-              to={`/quote?product=${encodeURIComponent('Pink Salt Edible')}&grade=${encodeURIComponent(
-                `Private Label ${formatPreview} (${weightPreview})`
-              )}`}
-              className="inline-flex items-center gap-2 px-6 py-3 rounded-lg bg-[#6E202A] text-white text-sm font-medium"
-            >
-              Request Custom Branding Quote <ArrowRight className="w-4 h-4" />
-            </Link>
+            <div className="flex flex-wrap gap-3">
+              <Link
+                to={`/private-label?packaging=${encodeURIComponent(
+                  formatPreview === 'bulk'
+                    ? '25 kg Bulk Bag (Custom Branded)'
+                    : formatPreview === 'grinder'
+                    ? 'Salt Shaker Bottle / Grinder'
+                    : 'Stand-up Zipper Pouch'
+                )}&size=${encodeURIComponent(weightPreview)}`}
+                className="inline-flex items-center gap-2 px-6 py-3 rounded-lg bg-[#6E202A] text-white text-sm font-medium hover:bg-[#581820]"
+              >
+                Submit Private Label Brief & Artwork <ArrowRight className="w-4 h-4" />
+              </Link>
+              <Link
+                to={`/quote?product=${encodeURIComponent('Pink Salt Edible')}&grade=${encodeURIComponent(
+                  `Private Label ${formatPreview} (${weightPreview})`
+                )}`}
+                className="inline-flex items-center gap-2 px-5 py-3 rounded-lg border border-[#EAD9D6] bg-white text-[#292426] text-sm font-medium hover:bg-[#FAF2F1]"
+              >
+                Quick B2B Quote
+              </Link>
+            </div>
           </div>
 
           <div className="lg:col-span-6 flex justify-center">

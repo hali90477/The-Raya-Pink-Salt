@@ -70,7 +70,7 @@ export const HomePage: React.FC = () => {
 
   const sections = (data?.homeSections || []).filter((s) => s.is_enabled === 1);
   const settings = data?.settings || {};
-  const products = data?.products || [];
+  const categories = (data?.categories || []).filter((c) => c.is_active !== 0);
   const certifications = data?.certifications || [];
   const testimonials = data?.testimonials || [];
   const destinations = data?.destinations || [];
@@ -199,54 +199,59 @@ export const HomePage: React.FC = () => {
         );
       }
 
+      case 'categories':
       case 'products': {
+        const headingSubtitle =
+          section.subtitle && section.subtitle !== 'OUR PRODUCTS'
+            ? section.subtitle
+            : 'PRODUCT CATEGORIES';
+        const headingTitle =
+          section.title && section.title !== 'Premium Pink Salt Range'
+            ? section.title
+            : 'Explore Our Salt Categories';
+        const ctaLabel =
+          content.ctaLabel && content.ctaLabel !== 'View All Products'
+            ? content.ctaLabel
+            : t('viewAllProducts');
+
         return (
-          <section key={section.id} className="py-[var(--raya-section-py)] bg-white">
+          <section key={section.id} aria-labelledby="home-categories-heading" className="scroll-mt-24 py-[var(--raya-section-py)] bg-white">
             <div className="max-w-[1200px] mx-auto px-4 sm:px-6">
-              <div className="text-center max-w-xl mx-auto mb-12 space-y-2">
+              <div className="text-center max-w-xl mx-auto mb-10 sm:mb-12 space-y-2">
                 <p className="text-xs font-semibold tracking-[0.2em] uppercase text-[#BD7770]">
-                  {section.subtitle || 'OUR PRODUCTS'}
+                  {headingSubtitle}
                 </p>
-                <h2 className="font-serif-display text-3xl sm:text-4xl font-semibold text-[#292426]">
-                  {section.title || 'Premium Pink Salt Range'}
+                <h2 id="home-categories-heading" className="font-serif-display text-3xl sm:text-4xl font-semibold text-[#292426]">
+                  {headingTitle}
                 </h2>
                 <div className="w-16 h-0.5 bg-[#D98594] mx-auto mt-3" />
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-5">
-                {products.slice(0, 6).map((p) => {
-                  const grades = parseJsonSafe<string[]>(p.grades_json, []);
-                  return (
-                    <article
-                      key={p.id}
-                      className="group bg-white border border-[#EFE3E1] rounded-xl overflow-hidden flex flex-col hover:-translate-y-0.5 hover:shadow-md transition-all duration-200"
-                    >
-                      <div className="aspect-[4/3] bg-[#FAF2F1] overflow-hidden">
-                        <SafeImage
-                          src={p.primary_image}
-                          alt={p.name}
-                          className="w-full h-full object-cover group-hover:scale-103 transition-transform duration-300"
-                        />
-                      </div>
-                      <div className="p-4 flex-1 flex flex-col justify-between space-y-3">
-                        <div className="space-y-1.5">
-                          <h3 className="font-semibold text-sm text-[#292426] leading-snug">{p.name}</h3>
-                          <p className="text-xs text-[#777174] line-clamp-2 leading-relaxed">{p.short_description}</p>
-                          {grades[0] && (
-                            <p className="text-[11px] text-[#BD7770] font-medium truncate">{grades[0]}</p>
-                          )}
-                        </div>
-                        <Link
-                          to={`/products/${p.slug}`}
-                          className="inline-flex items-center gap-1 text-xs font-semibold text-[#6E202A] hover:underline pt-1"
-                        >
-                          {t('viewDetails')}
-                          <ArrowRight className="w-3.5 h-3.5" />
-                        </Link>
-                      </div>
-                    </article>
-                  );
-                })}
+              <div className="grid grid-cols-2 lg:grid-cols-5 gap-4 sm:gap-5">
+                {categories.map((cat) => (
+                  <Link
+                    key={cat.id}
+                    to={`/products?category=${encodeURIComponent(cat.slug)}`}
+                    className="group bg-white border border-[#EFE3E1] hover:border-[#BD7770] rounded-xl overflow-hidden flex flex-col hover:-translate-y-0.5 hover:shadow-md transition-all duration-200 focus:outline-none focus:ring-2 focus:ring-[#6E202A]"
+                  >
+                    <div className="aspect-[4/3] bg-[#FAF2F1] overflow-hidden">
+                      <SafeImage
+                        src={cat.image_url}
+                        alt={cat.name}
+                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                      />
+                    </div>
+                    <div className="p-3.5 sm:p-4 flex-1 flex flex-col justify-between gap-2 bg-white">
+                      <h3 className="font-serif-display text-lg sm:text-[1.15rem] font-semibold text-[#292426] leading-snug group-hover:text-[#6E202A] transition-colors">
+                        {cat.name}
+                      </h3>
+                      <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#6E202A]">
+                        Explore Range
+                        <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" />
+                      </span>
+                    </div>
+                  </Link>
+                ))}
               </div>
 
               <div className="text-center mt-10">
@@ -254,7 +259,7 @@ export const HomePage: React.FC = () => {
                   to={content.ctaUrl || '/products'}
                   className="inline-flex items-center gap-2 px-6 py-2.5 rounded-[var(--raya-radius)] border border-[#D98594] text-[#6E202A] hover:bg-[#FAF2F1] text-sm font-medium transition-colors"
                 >
-                  {content.ctaLabel || t('viewAllProducts')}
+                  {ctaLabel}
                   <ArrowRight className="w-4 h-4" />
                 </Link>
               </div>

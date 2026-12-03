@@ -69,4 +69,30 @@ test('Dirty Dozen attack payloads violate blueprint & security invariants', () =
   }
   assert.match(rules, /function isStringList\(arr, maxLen, maxItemLen\)/);
   assert.match(rules, /function isMapList\(arr, maxLen\)/);
+
+  // 15. Categories permit compressed uploaded images up to 250,000 chars with strict prefix guard
+  assert.equal(blueprint.entities.ProductCategory.properties.imageUrl.maxLength, 250000);
+  assert.match(rules, /function isValidCategory\(data\)[\s\S]*data\.imageUrl\.size\(\) <= 250000/);
+  assert.match(rules, /function isValidCategory\(data\)[\s\S]*data:image\/\(png\|jpeg\|jpg\|webp\|gif\);base64,/);
+
+  // 16. Edible Himalayan catalog extensions, per-product packaging, shipping engine & private-label inquiries
+  for (const col of [
+    'productPackaging',
+    'shippingMethods',
+    'shippingRates',
+    'customizationInquiries',
+  ]) {
+    assert.match(rules, new RegExp(`match \\/${col}\\/\\{`), `Missing rule block for ${col}`);
+    assert.ok(
+      Object.keys(blueprint.firestore).some((k) => k.startsWith(`/${col}/`)),
+      `Missing blueprint path for ${col}`
+    );
+  }
+  assert.match(rules, /match \/customizationInquiries\/\{inquiryId\}[\s\S]*incoming\(\)\.ownerUid == request\.auth\.uid[\s\S]*incoming\(\)\.status == 'New'/);
+  assert.ok(blueprint.entities.Product.properties.sku);
+  assert.ok(blueprint.entities.Product.properties.exportSpecs);
+  assert.ok(blueprint.entities.ShippingRate.properties.categorySlug);
+  assert.ok(blueprint.entities.ShippingRate.properties.handlingFeeUsd);
+  assert.ok(blueprint.entities.CustomizationInquiry.properties.selectedProducts);
+  assert.match(rules, /function isValidCustomizationInquiry\(data\)[\s\S]*'selectedProducts'/);
 });

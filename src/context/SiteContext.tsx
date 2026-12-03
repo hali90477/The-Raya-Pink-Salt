@@ -1,10 +1,24 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { doc, onSnapshot } from 'firebase/firestore';
+import { collection, doc, onSnapshot, query, where } from 'firebase/firestore';
 import { db } from '../firebase';
 import {
   fetchPublicBootstrapFromFirestore,
+  mapDocToCategory,
+  mapDocToProduct,
   mapSiteConfigDocToSettings,
 } from '../services/firestoreBackend';
+import {
+  mapDocToProductPackaging,
+  mapDocToShippingMethod,
+  mapDocToShippingRate,
+} from '../services/edibleBackend';
+import {
+  ALL_CATALOG_PRODUCTS,
+  ALL_PRODUCT_PACKAGING,
+  LEGACY_SUPERSEDED_PRODUCT_SLUGS,
+} from '../seed/catalog/index';
+import { DEFAULT_CATEGORIES } from '../seed/defaultSiteData';
+import { DEFAULT_SHIPPING_RATES } from '../seed/ediblePinkSaltData';
 import { useFirebase } from './FirebaseContext';
 import type { SiteBootstrap } from '../types/raya';
 
@@ -155,11 +169,127 @@ export const SiteProvider: React.FC<{ children: React.ReactNode }> = ({ children
       () => undefined
     );
 
+    const qCats = isRootAdmin
+      ? collection(db, 'categories')
+      : query(collection(db, 'categories'), where('isActive', '==', true));
+
+    const unsubCats = onSnapshot(
+      qCats,
+      (snap) => {
+        if (snap.empty) return;
+        const nextCats = snap.docs
+          .map((d, i) => mapDocToCategory(d.id, d.data() as Record<string, unknown>, i))
+          .filter((c) => c.is_active === 1);
+        const existingCatSlugs = new Set(nextCats.map((c) => c.slug));
+        const mergedCats = [
+          ...nextCats,
+          ...DEFAULT_CATEGORIES.filter((c) => !existingCatSlugs.has(c.slug)),
+        ].sort((a, b) => a.sort_order - b.sort_order);
+        if (mergedCats.length > 0) {
+          setData((prev) => (prev ? { ...prev, categories: mergedCats } : prev));
+        }
+      },
+      () => undefined
+    );
+
+    const qPkg = isRootAdmin
+      ? collection(db, 'productPackaging')
+      : query(collection(db, 'productPackaging'), where('isActive', '==', true));
+
+    const unsubProdPkg = onSnapshot(
+      qPkg,
+      (snap) => {
+        if (snap.empty) return;
+        const nextPkgs = snap.docs
+          .map((d, i) => mapDocToProductPackaging(d.id, d.data() as Record<string, unknown>, i))
+          .filter((pk) => pk.isActive);
+        const existingPkgSlugs = new Set(nextPkgs.map((pk) => pk.slug));
+        const mergedPkgs = [
+          ...nextPkgs,
+          ...ALL_PRODUCT_PACKAGING.filter((pk) => !existingPkgSlugs.has(pk.slug)),
+        ].sort((a, b) => a.sortOrder - b.sortOrder);
+        if (mergedPkgs.length > 0) {
+          setData((prev) => (prev ? { ...prev, productPackaging: mergedPkgs } : prev));
+        }
+      },
+      () => undefined
+    );
+
+    const qMethods = isRootAdmin
+      ? collection(db, 'shippingMethods')
+      : query(collection(db, 'shippingMethods'), where('isActive', '==', true));
+
+    const unsubShipMethods = onSnapshot(
+      qMethods,
+      (snap) => {
+        if (snap.empty) return;
+        const nextMethods = snap.docs
+          .map((d, i) => mapDocToShippingMethod(d.id, d.data() as Record<string, unknown>, i))
+          .filter((m) => m.isActive)
+          .sort((a, b) => a.sortOrder - b.sortOrder);
+        if (nextMethods.length > 0) {
+          setData((prev) => (prev ? { ...prev, shippingMethods: nextMethods } : prev));
+        }
+      },
+      () => undefined
+    );
+
+    const qRates = isRootAdmin
+      ? collection(db, 'shippingRates')
+      : query(collection(db, 'shippingRates'), where('isActive', '==', true));
+
+    const unsubShipRates = onSnapshot(
+      qRates,
+      (snap) => {
+        if (snap.empty) return;
+        const nextRates = snap.docs
+          .map((d) => mapDocToShippingRate(d.id, d.data() as Record<string, unknown>))
+          .filter((r) => r.isActive);
+        const existingRateSlugs = new Set(nextRates.map((r) => r.slug));
+        const mergedRates = [
+          ...nextRates,
+          ...DEFAULT_SHIPPING_RATES.filter((r) => !existingRateSlugs.has(r.slug)),
+        ];
+        if (mergedRates.length > 0) {
+          setData((prev) => (prev ? { ...prev, shippingRates: mergedRates } : prev));
+        }
+      },
+      () => undefined
+    );
+
+    const qProds = isRootAdmin
+      ? collection(db, 'products')
+      : query(collection(db, 'products'), where('isPublished', '==', true));
+
+    const unsubProds = onSnapshot(
+      qProds,
+      (snap) => {
+        if (snap.empty) return;
+        const nextProds = snap.docs
+          .map((d, i) => mapDocToProduct(d.id, d.data() as Record<string, unknown>, i))
+          .filter((p) => p.is_published === 1 && !LEGACY_SUPERSEDED_PRODUCT_SLUGS.has(p.slug));
+        const slugs = new Set(nextProds.map((p) => p.slug));
+        const missingDefaults = ALL_CATALOG_PRODUCTS.map((d) => d.product).filter(
+          (p) => !slugs.has(p.slug)
+        );
+        const resolvedProds = [...nextProds, ...missingDefaults].sort(
+          (a, b) => a.sort_order - b.sort_order
+        );
+        setData((prev) => (prev ? { ...prev, products: resolvedProds } : prev));
+      },
+      () => undefined
+    );
+
     return () => {
       unsubCfg();
       unsubDesign();
+      unsubCats();
+      unsubProds();
+      unsubProdPkg();
+      unsubShipMethods();
+      unsubShipRates();
     };
-  }, []);
+  }, [isRootAdmin]);
 
   const t = useCallback(
     (key: string, fallback?: string) => UI_COPY[lang]?.[key] || UI_COPY.EN[key] || fallback || key,

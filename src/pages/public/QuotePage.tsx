@@ -24,14 +24,17 @@ export const QuotePage: React.FC = () => {
     companyName: '',
     businessEmail: '',
     phoneWhatsapp: '',
-    country: '',
+    country: searchParams.get('destination') || '',
     productRequired: searchParams.get('product') || '',
     productGrade: searchParams.get('grade') || '',
-    quantityRequired: '',
-    packagingRequirements: '25 kg PP Woven Bags with Inner PE Liner',
-    privateLabelRequired: false,
-    shippingDestination: '',
-    additionalMessage: '',
+    quantityRequired: searchParams.get('qty') || '',
+    packagingRequirements: searchParams.get('packaging') || '25 kg PP Woven Bags with Inner PE Liner',
+    privateLabelRequired: searchParams.get('type') === 'retail',
+    shippingDestination: searchParams.get('destination') || '',
+    additionalMessage:
+      searchParams.get('sample') === '1'
+        ? 'Buyer Sample Request — Please advise express courier dispatch fee and sample weight.'
+        : '',
     websiteHoneypot: '',
   });
 
@@ -44,8 +47,24 @@ export const QuotePage: React.FC = () => {
   useEffect(() => {
     const p = searchParams.get('product');
     const g = searchParams.get('grade');
-    if (p) {
-      setForm((prev) => ({ ...prev, productRequired: p, productGrade: g || prev.productGrade }));
+    const pkg = searchParams.get('packaging');
+    const qty = searchParams.get('qty');
+    const dest = searchParams.get('destination');
+    const isSample = searchParams.get('sample') === '1';
+    if (p || g || pkg || qty || dest || isSample) {
+      setForm((prev) => ({
+        ...prev,
+        productRequired: p || prev.productRequired,
+        productGrade: g || prev.productGrade,
+        packagingRequirements: pkg || prev.packagingRequirements,
+        quantityRequired: qty || prev.quantityRequired,
+        country: dest || prev.country,
+        shippingDestination: dest || prev.shippingDestination,
+        additionalMessage:
+          isSample && !prev.additionalMessage
+            ? 'Buyer Sample Request — Please advise express courier dispatch fee and sample weight.'
+            : prev.additionalMessage,
+      }));
     }
   }, [searchParams]);
 

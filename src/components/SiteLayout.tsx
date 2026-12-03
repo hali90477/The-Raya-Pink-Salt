@@ -191,7 +191,14 @@ export const SiteLayout: React.FC<{ children: React.ReactNode }> = ({ children }
                       onClick={() => setOpenDropdown(null)}
                       className="block px-4 py-2 text-sm text-[#292426] hover:bg-[#FAF2F1] hover:text-[#6E202A]"
                     >
-                      Packaging & Private Label
+                      Packaging Options
+                    </Link>
+                    <Link
+                      to="/private-label"
+                      onClick={() => setOpenDropdown(null)}
+                      className="block px-4 py-2 text-sm text-[#292426] hover:bg-[#FAF2F1] hover:text-[#6E202A]"
+                    >
+                      Private Label Customization
                     </Link>
                     <Link
                       to="/quality"
@@ -278,7 +285,8 @@ export const SiteLayout: React.FC<{ children: React.ReactNode }> = ({ children }
               ['Products', '/products'],
               ['Why Pink Salt', '/why-pink-salt'],
               ['Export Information', '/export'],
-              ['Packaging & Private Label', '/packaging'],
+              ['Packaging Options', '/packaging'],
+              ['Private Label Customization', '/private-label'],
               ['Quality & Certifications', '/quality'],
               ['Resources & Blog', '/resources'],
               ['FAQ', '/faq'],
@@ -383,7 +391,8 @@ export const SiteLayout: React.FC<{ children: React.ReactNode }> = ({ children }
               <h3 className="font-serif-display text-lg font-semibold text-[#292426] mb-4">Export & Contact</h3>
               <ul className="space-y-2.5 text-sm text-[#777174] mb-5">
                 <li><Link to="/export" className="hover:text-[#6E202A]">Export Information</Link></li>
-                <li><Link to="/packaging" className="hover:text-[#6E202A]">Packaging & Private Label</Link></li>
+                <li><Link to="/packaging" className="hover:text-[#6E202A]">Packaging Options</Link></li>
+                <li><Link to="/private-label" className="hover:text-[#6E202A]">Private Label Customization</Link></li>
                 <li><Link to="/quality" className="hover:text-[#6E202A]">Quality & Certifications</Link></li>
                 <li><Link to="/quote" className="hover:text-[#6E202A]">Request a B2B Quote</Link></li>
               </ul>

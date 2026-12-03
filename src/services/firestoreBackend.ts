@@ -2,6 +2,7 @@ import {
   collection,
   deleteDoc,
   doc,
+  type DocumentReference,
   getDoc,
   getDocs,
   query,
@@ -9,7 +10,6 @@ import {
   setDoc,
   updateDoc,
   where,
-  writeBatch,
 } from 'firebase/firestore';
 import {
   BLUEPRINT_LIMITS,
@@ -31,7 +31,26 @@ import {
   DEFAULT_PRODUCT_DETAILS,
   DEFAULT_SITE_SETTINGS,
   DEFAULT_TESTIMONIALS,
+  IMG_CHUNKS_BLOCKS,
+  IMG_HERO,
+  IMG_LAMP,
 } from '../seed/defaultSiteData';
+import {
+  DEFAULT_SHIPPING_METHODS,
+  DEFAULT_SHIPPING_RATES,
+} from '../seed/ediblePinkSaltData';
+import {
+  ALL_CATALOG_PRODUCTS,
+  ALL_PRODUCT_PACKAGING,
+  LEGACY_SUPERSEDED_PRODUCT_SLUGS,
+} from '../seed/catalog/index';
+import {
+  commitChunkedBatchWrites,
+  mapDocToProductPackaging,
+  mapDocToShippingMethod,
+  mapDocToShippingRate,
+} from './edibleBackend';
+import { isSafeCategoryImageUrl } from '../utils/imageUpload';
 import type {
   BlogPost,
   Certification,
@@ -41,6 +60,8 @@ import type {
   PageSection,
   Product,
   ProductCategory,
+  ProductExportSpecs,
+  ProductFaqItem,
   SiteBootstrap,
   Testimonial,
 } from '../types/raya';
@@ -90,19 +111,71 @@ function stableNumericId(slug: string, fallbackIndex: number): number {
   return abs > 0 ? abs : fallbackIndex + 1;
 }
 
-function mapDocToCategory(slug: string, raw: Record<string, unknown>, idx: number): ProductCategory {
+const LEGACY_DUPLICATE_CATEGORY_IMAGES: Record<string, string> = {
+  'salt-candle-holders': IMG_CHUNKS_BLOCKS,
+  'salt-bowls-serveware': IMG_CHUNKS_BLOCKS,
+  'salt-tiles-bricks-wall-panels': IMG_CHUNKS_BLOCKS,
+  'salt-cooking-collection': IMG_CHUNKS_BLOCKS,
+  'bath-spa-collection': IMG_HERO,
+  'decorative-salt-collection': IMG_LAMP,
+  'animal-salt-licks': IMG_CHUNKS_BLOCKS,
+};
+
+const LEGACY_STARTER_PLACEHOLDER_IMAGES = new Set<string>([
+  IMG_CHUNKS_BLOCKS,
+  IMG_HERO,
+  IMG_LAMP,
+]);
+
+const LEGACY_VERBOSE_CATEGORY_NAMES: Record<string, string> = {
+  'edible-himalayan-pink-salt': 'Edible Himalayan Pink Salt',
+  'himalayan-salt-lamps': 'Himalayan Salt Lamps',
+  'salt-candle-holders': 'Salt Candle Holders',
+  'salt-bowls-serveware': 'Salt Bowls & Serveware',
+  'salt-tiles-bricks-wall-panels': 'Salt Tiles, Bricks & Wall Panels',
+  'salt-cooking-collection': 'Salt Cooking Collection',
+  'bath-spa-collection': 'Bath & Spa Collection',
+  'decorative-salt-collection': 'Decorative Salt Collection',
+  'industrial-bulk-salt': 'Industrial & Bulk Salt',
+};
+
+export function getDefaultCategoryBySlug(slug: string): ProductCategory | undefined {
+  return DEFAULT_CATEGORIES.find((c) => c.slug === slug);
+}
+
+export function mapDocToCategory(slug: string, raw: Record<string, unknown>, idx: number): ProductCategory {
+  const resolvedSlug = String(raw.slug || slug);
+  const fallback = getDefaultCategoryBySlug(resolvedSlug);
+  const storedName = String(raw.name || '').trim();
+  const resolvedName =
+    fallback && (!storedName || storedName === LEGACY_VERBOSE_CATEGORY_NAMES[resolvedSlug])
+      ? fallback.name
+      : storedName || resolvedSlug;
+
+  const storedImage = String(raw.imageUrl || '').trim();
+  const isLegacyDuplicatePlaceholder =
+    Boolean(storedImage) && storedImage === LEGACY_DUPLICATE_CATEGORY_IMAGES[resolvedSlug];
+  const resolvedImage =
+    (!storedImage || isLegacyDuplicatePlaceholder) && fallback
+      ? fallback.image_url
+      : storedImage;
+
   return {
     id: stableNumericId(slug, idx),
-    name: String(raw.name || slug),
-    slug: String(raw.slug || slug),
-    description: String(raw.description || ''),
-    image_url: String(raw.imageUrl || ''),
-    sort_order: Number(raw.sortOrder ?? idx + 1),
+    name: resolvedName,
+    slug: resolvedSlug,
+    description: String(raw.description || fallback?.description || ''),
+    image_url: resolvedImage,
+    sort_order: Number(raw.sortOrder ?? fallback?.sort_order ?? idx + 1),
     is_active: raw.isActive === false ? 0 : 1,
   };
 }
 
-function mapDocToProduct(slug: string, raw: Record<string, unknown>, idx: number): AdminProductRecord {
+export function mapDocToProduct(slug: string, raw: Record<string, unknown>, idx: number): AdminProductRecord {
+  const resolvedSlug = String(raw.slug || slug);
+  const fallbackEntry = ALL_CATALOG_PRODUCTS.find((d) => d.product.slug === resolvedSlug);
+  const fb = fallbackEntry?.product;
+
   const grades = Array.isArray(raw.grades) ? raw.grades.map(String) : [];
   const packaging = Array.isArray(raw.packagingOptions) ? raw.packagingOptions.map(String) : [];
   const applications = Array.isArray(raw.applications) ? raw.applications.map(String) : [];
@@ -116,33 +189,121 @@ function mapDocToProduct(slug: string, raw: Record<string, unknown>, idx: number
       unit: String(obj.unit || ''),
     };
   });
-  const catSlug = String(raw.categorySlug || '');
+  const faqsRaw = Array.isArray(raw.faqs) ? raw.faqs : [];
+  const faqs: ProductFaqItem[] = faqsRaw
+    .map((f) => {
+      const o = (f && typeof f === 'object' ? f : {}) as Record<string, unknown>;
+      return { question: String(o.question || ''), answer: String(o.answer || '') };
+    })
+    .filter((f) => f.question.trim() && f.answer.trim());
+
+  const exportSpecsRaw = (raw.exportSpecs && typeof raw.exportSpecs === 'object' ? raw.exportSpecs : undefined) as
+    | ProductExportSpecs
+    | undefined;
+  const cleanedRawExportSpecs: Record<string, unknown> = {};
+  if (exportSpecsRaw) {
+    for (const [key, val] of Object.entries(exportSpecsRaw)) {
+      if (val !== undefined && val !== null && val !== '') {
+        cleanedRawExportSpecs[key] = val;
+      }
+    }
+  }
+  const resolvedExportSpecs: ProductExportSpecs | undefined =
+    exportSpecsRaw && Object.keys(exportSpecsRaw).length > 0
+      ? { ...(fb?.export_specs || {}), ...cleanedRawExportSpecs }
+      : fb?.export_specs;
+
+  const catSlug = String(raw.categorySlug || fb?.category_slug || '');
+  const rawPrimaryImg = String(raw.primaryImage || '').trim();
+  const isLegacyStarterImg =
+    Boolean(rawPrimaryImg) &&
+    LEGACY_STARTER_PLACEHOLDER_IMAGES.has(rawPrimaryImg) &&
+    Boolean(fb?.primary_image) &&
+    fb?.primary_image !== rawPrimaryImg;
+  const resolvedPrimaryImage =
+    !rawPrimaryImg || isLegacyStarterImg
+      ? fb?.primary_image || gallery[0] || rawPrimaryImg
+      : rawPrimaryImg;
+  const resolvedGallery =
+    gallery.length > 0 && !(isLegacyStarterImg && gallery.length === 1 && gallery[0] === rawPrimaryImg)
+      ? gallery
+      : fallbackEntry?.gallery && fallbackEntry.gallery.length > 0
+      ? fallbackEntry.gallery
+      : resolvedPrimaryImage
+      ? [resolvedPrimaryImage]
+      : [];
+  const resolvedSpecs =
+    specifications.length > 0 ? specifications : fallbackEntry?.specifications || [];
 
   return {
     id: stableNumericId(slug, idx),
     category_id: catSlug ? stableNumericId(catSlug, 0) : null,
-    category_name: String(raw.categoryName || catSlug || ''),
+    category_name: String(raw.categoryName || fb?.category_name || catSlug || ''),
     category_slug: catSlug,
-    name: String(raw.name || slug),
-    slug: String(raw.slug || slug),
-    short_description: String(raw.shortDescription || ''),
-    full_description: String(raw.fullDescription || ''),
-    grades_json: JSON.stringify(grades),
-    variations_json: JSON.stringify(specifications.map((s) => `${s.spec_key}: ${s.spec_value}${s.unit ? ` ${s.unit}` : ''}`)),
-    packaging_options_json: JSON.stringify(packaging),
-    applications_json: JSON.stringify(applications),
-    moq: String(raw.moq || ''),
-    origin: String(raw.origin || 'Khewra Salt Range, Punjab, Pakistan'),
-    primary_image: String(raw.primaryImage || gallery[0] || ''),
-    seo_title: String(raw.seoTitle || ''),
-    seo_description: String(raw.seoDescription || ''),
+    sku: raw.sku ? String(raw.sku) : fb?.sku,
+    subcategory: raw.subcategory ? String(raw.subcategory) : fb?.subcategory,
+    name: String(raw.name || fb?.name || slug),
+    slug: resolvedSlug,
+    short_description: String(raw.shortDescription || fb?.short_description || ''),
+    full_description: String(raw.fullDescription || fb?.full_description || ''),
+    texture_grain_size:
+      raw.textureGrainSize !== undefined && String(raw.textureGrainSize).trim()
+        ? String(raw.textureGrainSize)
+        : fb?.texture_grain_size,
+    natural_color_appearance:
+      raw.naturalColorAppearance !== undefined && String(raw.naturalColorAppearance).trim()
+        ? String(raw.naturalColorAppearance)
+        : fb?.natural_color_appearance,
+    ingredients_composition:
+      raw.ingredientsComposition !== undefined && String(raw.ingredientsComposition).trim()
+        ? String(raw.ingredientsComposition)
+        : fb?.ingredients_composition,
+    wholesale_info:
+      raw.wholesaleInfo !== undefined && String(raw.wholesaleInfo).trim()
+        ? String(raw.wholesaleInfo)
+        : fb?.wholesale_info,
+    storage_instructions:
+      raw.storageInstructions !== undefined && String(raw.storageInstructions).trim()
+        ? String(raw.storageInstructions)
+        : fb?.storage_instructions,
+    shelf_life:
+      raw.shelfLife !== undefined && String(raw.shelfLife).trim()
+        ? String(raw.shelfLife)
+        : fb?.shelf_life,
+    qa_documentation:
+      raw.qaDocumentation !== undefined && String(raw.qaDocumentation).trim()
+        ? String(raw.qaDocumentation)
+        : fb?.qa_documentation,
+    grades_json: grades.length > 0 ? JSON.stringify(grades) : fb?.grades_json || '[]',
+    variations_json: JSON.stringify(
+      resolvedSpecs.map((s) => `${s.spec_key}: ${s.spec_value}${s.unit ? ` ${s.unit}` : ''}`)
+    ),
+    packaging_options_json:
+      packaging.length > 0 ? JSON.stringify(packaging) : fb?.packaging_options_json || '[]',
+    applications_json:
+      applications.length > 0 ? JSON.stringify(applications) : fb?.applications_json || '[]',
+    moq: String(raw.moq || fb?.moq || ''),
+    origin: String(raw.origin || fb?.origin || 'Khewra Salt Range, Punjab, Pakistan'),
+    primary_image: resolvedPrimaryImage,
+    seo_title: String(raw.seoTitle || fb?.seo_title || ''),
+    seo_description: String(raw.seoDescription || fb?.seo_description || ''),
+    seo_keywords:
+      raw.seoKeywords !== undefined && String(raw.seoKeywords).trim()
+        ? String(raw.seoKeywords)
+        : fb?.seo_keywords,
+    private_label_enabled:
+      raw.privateLabelEnabled !== undefined
+        ? Boolean(raw.privateLabelEnabled)
+        : fb?.private_label_enabled ?? true,
+    export_specs: resolvedExportSpecs,
+    faqs: faqs.length > 0 ? faqs : fb?.faqs,
     is_published: raw.isPublished === false ? 0 : 1,
     featured: raw.featured ? 1 : 0,
     view_count: 0,
     quote_count: 0,
-    sort_order: Number(raw.sortOrder ?? idx + 1),
-    gallery: gallery.length > 0 ? gallery : raw.primaryImage ? [String(raw.primaryImage)] : [],
-    specifications,
+    sort_order: Number(raw.sortOrder ?? fb?.sort_order ?? idx + 1),
+    gallery: resolvedGallery,
+    specifications: resolvedSpecs,
   };
 }
 
@@ -273,6 +434,9 @@ export async function fetchPublicBootstrapFromFirestore(isRootAdmin = false): Pr
     testSnap,
     destSnap,
     pkgSnap,
+    prodPkgSnap,
+    shipMethodsSnap,
+    shipRatesSnap,
     blogSnap,
     secSnap,
   ] = await Promise.all([
@@ -310,6 +474,21 @@ export async function fetchPublicBootstrapFromFirestore(isRootAdmin = false): Pr
     ).catch(() => null),
     getDocs(
       isRootAdmin
+        ? collection(db, 'productPackaging')
+        : query(collection(db, 'productPackaging'), where('isActive', '==', true))
+    ).catch(() => null),
+    getDocs(
+      isRootAdmin
+        ? collection(db, 'shippingMethods')
+        : query(collection(db, 'shippingMethods'), where('isActive', '==', true))
+    ).catch(() => null),
+    getDocs(
+      isRootAdmin
+        ? collection(db, 'shippingRates')
+        : query(collection(db, 'shippingRates'), where('isActive', '==', true))
+    ).catch(() => null),
+    getDocs(
+      isRootAdmin
         ? collection(db, 'blogPosts')
         : query(collection(db, 'blogPosts'), where('status', '==', 'published'))
     ).catch(() => null),
@@ -339,7 +518,7 @@ export async function fetchPublicBootstrapFromFirestore(isRootAdmin = false): Pr
   const fsProds = prodSnap
     ? prodSnap.docs
         .map((d, i) => mapDocToProduct(d.id, d.data() as Record<string, unknown>, i))
-        .filter((p) => p.is_published === 1)
+        .filter((p) => p.is_published === 1 && !LEGACY_SUPERSEDED_PRODUCT_SLUGS.has(p.slug))
         .sort((a, b) => a.sort_order - b.sort_order)
     : [];
 
@@ -365,6 +544,26 @@ export async function fetchPublicBootstrapFromFirestore(isRootAdmin = false): Pr
     ? pkgSnap.docs.map((d, i) => mapDocToPackaging(d.id, d.data() as Record<string, unknown>, i))
     : [];
 
+  const fsProdPackaging = prodPkgSnap
+    ? prodPkgSnap.docs
+        .map((d, i) => mapDocToProductPackaging(d.id, d.data() as Record<string, unknown>, i))
+        .filter((pk) => pk.isActive)
+        .sort((a, b) => a.sortOrder - b.sortOrder)
+    : [];
+
+  const fsShippingMethods = shipMethodsSnap
+    ? shipMethodsSnap.docs
+        .map((d, i) => mapDocToShippingMethod(d.id, d.data() as Record<string, unknown>, i))
+        .filter((m) => m.isActive)
+        .sort((a, b) => a.sortOrder - b.sortOrder)
+    : [];
+
+  const fsShippingRates = shipRatesSnap
+    ? shipRatesSnap.docs
+        .map((d) => mapDocToShippingRate(d.id, d.data() as Record<string, unknown>))
+        .filter((r) => r.isActive)
+    : [];
+
   const fsPosts = blogSnap
     ? blogSnap.docs
         .map((d, i) => mapDocToBlogPost(d.id, d.data() as Record<string, unknown>, i))
@@ -378,16 +577,42 @@ export async function fetchPublicBootstrapFromFirestore(isRootAdmin = false): Pr
         .sort((a, b) => a.sort_order - b.sort_order)
     : [];
 
-  // Use Firestore records once cloud database is initialized; fall back to defaults only before initial seed
-  const categories = cloudInitialized || fsCats.length > 0 ? fsCats : DEFAULT_CATEGORIES;
-  const products =
-    cloudInitialized || fsProds.length > 0
-      ? fsProds
-      : DEFAULT_PRODUCT_DETAILS.map((d) => d.product);
+  const existingCatSlugs = new Set(fsCats.map((c) => c.slug));
+  const missingCats = DEFAULT_CATEGORIES.filter((c) => !existingCatSlugs.has(c.slug));
+  const categories =
+    cloudInitialized || fsCats.length > 0
+      ? [...fsCats, ...missingCats].sort((a, b) => a.sort_order - b.sort_order)
+      : DEFAULT_CATEGORIES;
+
+  const existingProdSlugs = new Set(fsProds.map((p) => p.slug));
+  const missingProducts = ALL_CATALOG_PRODUCTS.map((d) => d.product).filter(
+    (p) => !existingProdSlugs.has(p.slug)
+  );
+  const products: Product[] =
+    fsProds.length > 0
+      ? [...fsProds, ...missingProducts].sort((a, b) => a.sort_order - b.sort_order)
+      : ALL_CATALOG_PRODUCTS.map((d) => d.product);
+
   const destinations =
     cloudInitialized || fsDestinations.length > 0 ? fsDestinations : DEFAULT_DESTINATIONS;
   const packagingOptions =
     cloudInitialized || fsPackaging.length > 0 ? fsPackaging : DEFAULT_PACKAGING;
+
+  const existingPkgSlugs = new Set(fsProdPackaging.map((pk) => pk.slug));
+  const missingPkgs = ALL_PRODUCT_PACKAGING.filter((pk) => !existingPkgSlugs.has(pk.slug));
+  const productPackaging =
+    fsProdPackaging.length > 0
+      ? [...fsProdPackaging, ...missingPkgs].sort((a, b) => a.sortOrder - b.sortOrder)
+      : ALL_PRODUCT_PACKAGING;
+
+  const shippingMethods =
+    fsShippingMethods.length > 0 ? fsShippingMethods : DEFAULT_SHIPPING_METHODS;
+
+  const existingRateSlugs = new Set(fsShippingRates.map((r) => r.slug));
+  const missingRates = DEFAULT_SHIPPING_RATES.filter((r) => !existingRateSlugs.has(r.slug));
+  const shippingRates =
+    fsShippingRates.length > 0 ? [...fsShippingRates, ...missingRates] : DEFAULT_SHIPPING_RATES;
+
   const blogPosts = cloudInitialized || fsPosts.length > 0 ? fsPosts : DEFAULT_BLOG_POSTS;
   const testimonials =
     cloudInitialized || fsTestimonials.length > 0 ? fsTestimonials : DEFAULT_TESTIMONIALS;
@@ -405,6 +630,9 @@ export async function fetchPublicBootstrapFromFirestore(isRootAdmin = false): Pr
     testimonials,
     destinations,
     packagingOptions,
+    productPackaging,
+    shippingMethods,
+    shippingRates,
     blogPosts,
     homeSections,
     designTokens,
@@ -418,7 +646,8 @@ export async function fetchProductDetailFromFirestore(
   product: AdminProductRecord | null;
   related: Product[];
 }> {
-  const safeSlug = sanitizeId(slug);
+  const effectiveSlug = slug === 'extra-fine' ? 'himalayan-pink-salt-extra-fine' : slug;
+  const safeSlug = sanitizeId(effectiveSlug);
   try {
     const snap = await getDoc(doc(db, 'products', safeSlug));
     if (snap.exists()) {
@@ -428,23 +657,46 @@ export async function fetchProductDetailFromFirestore(
           ? collection(db, 'products')
           : query(collection(db, 'products'), where('isPublished', '==', true))
       ).catch(() => null);
-      const related = listSnap
+      const fsRelated = listSnap
         ? listSnap.docs
             .map((d, i) => mapDocToProduct(d.id, d.data() as Record<string, unknown>, i))
-            .filter((p) => p.slug !== prod.slug && p.is_published === 1)
-            .slice(0, 3)
+            .filter((p) => p.slug !== prod.slug && p.is_published === 1 && !LEGACY_SUPERSEDED_PRODUCT_SLUGS.has(p.slug))
         : [];
+      const fallbackSameCat = ALL_CATALOG_PRODUCTS.map((d) => d.product).filter(
+        (p) =>
+          p.slug !== prod.slug &&
+          p.category_slug === prod.category_slug &&
+          !fsRelated.some((r) => r.slug === p.slug)
+      );
+      const related = [
+        ...fsRelated.filter((p) => p.category_slug === prod.category_slug),
+        ...fallbackSameCat,
+        ...fsRelated.filter((p) => p.category_slug !== prod.category_slug),
+      ].slice(0, 3);
       return { product: prod, related };
     }
   } catch {
     // Fall back gracefully to seeded defaults if not yet seeded in Firestore
   }
 
-  const fallback = DEFAULT_PRODUCT_DETAILS.find((d) => d.product.slug === slug);
+  const fallback = ALL_CATALOG_PRODUCTS.find((d) => d.product.slug === effectiveSlug);
   if (!fallback) return { product: null, related: [] };
-  const related = DEFAULT_PRODUCT_DETAILS.filter((d) => d.product.slug !== slug)
+  const sameCategoryRelated = ALL_CATALOG_PRODUCTS.filter(
+    (d) => d.product.slug !== slug && d.product.category_slug === fallback.product.category_slug
+  )
     .slice(0, 3)
     .map((d) => d.product);
+  const related =
+    sameCategoryRelated.length >= 3
+      ? sameCategoryRelated
+      : [
+          ...sameCategoryRelated,
+          ...ALL_CATALOG_PRODUCTS.filter(
+            (d) => d.product.slug !== slug && d.product.category_slug !== fallback.product.category_slug
+          )
+            .slice(0, 3 - sameCategoryRelated.length)
+            .map((d) => d.product),
+        ];
   return {
     product: {
       ...fallback.product,
@@ -579,22 +831,48 @@ export async function saveCategoryToFirestore(input: {
   isActive?: boolean;
 }): Promise<ProductCategory> {
   const slug = sanitizeId(input.slug || input.name.toLowerCase(), BLUEPRINT_LIMITS.idMax);
-  const name = clampStr(input.name, BLUEPRINT_LIMITS.categoryNameMax);
+  const name = clampStr(input.name, BLUEPRINT_LIMITS.categoryNameMax) || slug;
+  const docRef = doc(db, 'categories', slug);
+
+  let prevData: Record<string, unknown> = {};
+  if (input.description === undefined || input.imageUrl === undefined || input.sortOrder === undefined) {
+    const existingSnap = await getDoc(docRef).catch(() => null);
+    if (existingSnap?.exists()) {
+      prevData = existingSnap.data() as Record<string, unknown>;
+    }
+  }
+
+  const nextDescription =
+    input.description !== undefined
+      ? clampStr(input.description, 500)
+      : clampStr(typeof prevData.description === 'string' ? prevData.description : '', 500);
+
+  const rawImage =
+    input.imageUrl !== undefined
+      ? String(input.imageUrl).trim()
+      : String(typeof prevData.imageUrl === 'string' ? prevData.imageUrl : '');
+
+  if (!isSafeCategoryImageUrl(rawImage, BLUEPRINT_LIMITS.categoryImageUrlMax)) {
+    throw new Error('Category image must be a valid PNG, JPG, WebP, GIF, HTTPS URL, or smaller than 250 KB.');
+  }
+
+  const nextImageUrl = clampStr(rawImage, BLUEPRINT_LIMITS.categoryImageUrlMax);
+  const nextSortOrder = Math.trunc(
+    input.sortOrder ?? (typeof prevData.sortOrder === 'number' ? prevData.sortOrder : 10)
+  );
+
   const payload: Record<string, unknown> = {
     slug,
     name,
-    sortOrder: Math.trunc(input.sortOrder ?? 10),
+    description: nextDescription,
+    imageUrl: nextImageUrl,
+    sortOrder: nextSortOrder,
     isActive: input.isActive !== false,
     updatedAt: serverTimestamp(),
   };
-  if (input.description !== undefined) {
-    payload.description = clampStr(input.description, 500);
-  }
-  if (input.imageUrl !== undefined) {
-    payload.imageUrl = clampStr(input.imageUrl, BLUEPRINT_LIMITS.imageUrlMax);
-  }
+
   try {
-    await setDoc(doc(db, 'categories', slug), payload);
+    await setDoc(docRef, payload);
     return mapDocToCategory(slug, payload, 0);
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, `categories/${slug}`);
@@ -612,11 +890,20 @@ export async function deleteCategoryFromFirestore(slug: string): Promise<void> {
 
 export async function saveProductToFirestore(input: {
   slug?: string;
+  sku?: string;
   name: string;
   categorySlug?: string;
   categoryName?: string;
+  subcategory?: string;
   shortDescription?: string;
   fullDescription?: string;
+  textureGrainSize?: string;
+  naturalColorAppearance?: string;
+  ingredientsComposition?: string;
+  wholesaleInfo?: string;
+  storageInstructions?: string;
+  shelfLife?: string;
+  qaDocumentation?: string;
   moq?: string;
   origin?: string;
   primaryImage?: string;
@@ -625,8 +912,12 @@ export async function saveProductToFirestore(input: {
   packagingOptions?: string[];
   applications?: string[];
   specifications?: ProductSpecItem[];
+  exportSpecs?: ProductExportSpecs;
+  faqs?: ProductFaqItem[];
+  privateLabelEnabled?: boolean;
   seoTitle?: string;
   seoDescription?: string;
+  seoKeywords?: string;
   isPublished?: boolean;
   featured?: boolean;
   sortOrder?: number;
@@ -635,7 +926,7 @@ export async function saveProductToFirestore(input: {
   const gallery = (input.gallery || [])
     .map((g) => clampStr(g, BLUEPRINT_LIMITS.imageUrlMax))
     .filter(Boolean)
-    .slice(0, 15);
+    .slice(0, 8);
   const grades = (input.grades || [])
     .map((g) => clampStr(g, 160))
     .filter(Boolean)
@@ -656,6 +947,17 @@ export async function saveProductToFirestore(input: {
       spec_value: clampStr(s.spec_value, 200),
       unit: clampStr(s.unit, 40),
     }));
+  const faqs = (input.faqs || [])
+    .filter((f) => f.question.trim() && f.answer.trim())
+    .slice(0, 12)
+    .map((f) => ({
+      question: clampStr(f.question, 240),
+      answer: clampStr(f.answer, 800),
+    }));
+
+  if (input.primaryImage && !isSafeCategoryImageUrl(input.primaryImage, BLUEPRINT_LIMITS.primaryImageMax)) {
+    throw new Error('Product primary image must be a valid URL or compressed image under 250 KB.');
+  }
 
   const payload: Record<string, unknown> = {
     slug,
@@ -668,26 +970,41 @@ export async function saveProductToFirestore(input: {
     packagingOptions,
     applications,
     specifications,
+    faqs,
+    privateLabelEnabled: input.privateLabelEnabled !== false,
     updatedAt: serverTimestamp(),
   };
 
+  if (input.sku !== undefined) payload.sku = clampStr(input.sku, BLUEPRINT_LIMITS.skuMax);
   if (input.categorySlug) payload.categorySlug = clampStr(input.categorySlug, BLUEPRINT_LIMITS.categorySlugMax);
   if (input.categoryName) payload.categoryName = clampStr(input.categoryName, BLUEPRINT_LIMITS.categoryNameMax);
+  if (input.subcategory !== undefined) payload.subcategory = clampStr(input.subcategory, BLUEPRINT_LIMITS.subcategoryMax);
   if (input.shortDescription !== undefined) {
     payload.shortDescription = clampStr(input.shortDescription, BLUEPRINT_LIMITS.shortDescriptionMax);
   }
   if (input.fullDescription !== undefined) {
     payload.fullDescription = clampStr(input.fullDescription, BLUEPRINT_LIMITS.fullDescriptionMax);
   }
+  if (input.textureGrainSize !== undefined) payload.textureGrainSize = clampStr(input.textureGrainSize, BLUEPRINT_LIMITS.textureMax);
+  if (input.naturalColorAppearance !== undefined) {
+    payload.naturalColorAppearance = clampStr(input.naturalColorAppearance, BLUEPRINT_LIMITS.textureMax);
+  }
+  if (input.ingredientsComposition !== undefined) {
+    payload.ingredientsComposition = clampStr(input.ingredientsComposition, BLUEPRINT_LIMITS.ingredientsMax);
+  }
+  if (input.wholesaleInfo !== undefined) payload.wholesaleInfo = clampStr(input.wholesaleInfo, BLUEPRINT_LIMITS.wholesaleMax);
+  if (input.storageInstructions !== undefined) payload.storageInstructions = clampStr(input.storageInstructions, BLUEPRINT_LIMITS.storageMax);
+  if (input.shelfLife !== undefined) payload.shelfLife = clampStr(input.shelfLife, BLUEPRINT_LIMITS.shelfLifeMax);
+  if (input.qaDocumentation !== undefined) payload.qaDocumentation = clampStr(input.qaDocumentation, BLUEPRINT_LIMITS.qaDocMax);
   if (input.moq !== undefined) payload.moq = clampStr(input.moq, BLUEPRINT_LIMITS.moqMax);
   if (input.origin !== undefined) payload.origin = clampStr(input.origin, BLUEPRINT_LIMITS.originMax);
   if (input.primaryImage !== undefined) {
     payload.primaryImage = clampStr(input.primaryImage, BLUEPRINT_LIMITS.primaryImageMax);
   }
+  if (input.exportSpecs !== undefined) payload.exportSpecs = input.exportSpecs;
   if (input.seoTitle !== undefined) payload.seoTitle = clampStr(input.seoTitle, BLUEPRINT_LIMITS.seoTitleMax);
-  if (input.seoDescription !== undefined) {
-    payload.seoDescription = clampStr(input.seoDescription, BLUEPRINT_LIMITS.seoDescMax);
-  }
+  if (input.seoDescription !== undefined) payload.seoDescription = clampStr(input.seoDescription, BLUEPRINT_LIMITS.seoDescMax);
+  if (input.seoKeywords !== undefined) payload.seoKeywords = clampStr(input.seoKeywords, BLUEPRINT_LIMITS.seoKeywordsMax);
 
   try {
     await setDoc(doc(db, 'products', slug), payload);
@@ -1146,17 +1463,28 @@ export async function listAllProductsForAdmin(isRootAdmin = false): Promise<Admi
         : query(collection(db, 'products'), where('isPublished', '==', true))
     );
     if (snap.empty) {
-      return DEFAULT_PRODUCT_DETAILS.map((d) => ({
+      return ALL_CATALOG_PRODUCTS.map((d) => ({
         ...d.product,
         gallery: d.gallery,
         specifications: d.specifications,
       }));
     }
-    return snap.docs
+    const fsProds = snap.docs
       .map((d, i) => mapDocToProduct(d.id, d.data() as Record<string, unknown>, i))
+      .filter((p) => !LEGACY_SUPERSEDED_PRODUCT_SLUGS.has(p.slug))
       .sort((a, b) => a.sort_order - b.sort_order);
+
+    const existingSlugs = new Set(fsProds.map((p) => p.slug));
+    const missingCatalog: AdminProductRecord[] = ALL_CATALOG_PRODUCTS
+      .filter((d) => !existingSlugs.has(d.product.slug))
+      .map((d) => ({
+        ...d.product,
+        gallery: d.gallery,
+        specifications: d.specifications,
+      }));
+    return [...fsProds, ...missingCatalog].sort((a, b) => a.sort_order - b.sort_order);
   } catch {
-    return DEFAULT_PRODUCT_DETAILS.map((d) => ({
+    return ALL_CATALOG_PRODUCTS.map((d) => ({
       ...d.product,
       gallery: d.gallery,
       specifications: d.specifications,
@@ -1373,164 +1701,240 @@ export async function seedAllDefaultsToFirestore(forceOverwrite = false): Promis
     };
   }
 
-  const batch = writeBatch(db);
+  const ops: Array<{ ref: DocumentReference; data: Record<string, unknown> }> = [];
 
   if (!cfgSnap.exists() || forceOverwrite) {
-    batch.set(cfgRef, buildSiteConfigPayload(DEFAULT_SITE_SETTINGS));
-    batch.set(doc(db, 'designSettings', 'published'), {
-      ...DEFAULT_DESIGN_TOKENS,
-      updatedAt: serverTimestamp(),
+    ops.push({ ref: cfgRef, data: buildSiteConfigPayload(DEFAULT_SITE_SETTINGS) });
+    ops.push({
+      ref: doc(db, 'designSettings', 'published'),
+      data: { ...DEFAULT_DESIGN_TOKENS, updatedAt: serverTimestamp() },
     });
-    batch.set(doc(db, 'designSettings', 'draft'), {
-      ...DEFAULT_DESIGN_TOKENS,
-      updatedAt: serverTimestamp(),
+    ops.push({
+      ref: doc(db, 'designSettings', 'draft'),
+      data: { ...DEFAULT_DESIGN_TOKENS, updatedAt: serverTimestamp() },
     });
   }
 
   for (const c of DEFAULT_CATEGORIES) {
     const slug = sanitizeId(c.slug);
-    batch.set(doc(db, 'categories', slug), {
-      slug,
-      name: clampStr(c.name, 120),
-      description: clampStr(c.description, 500),
-      imageUrl: clampStr(c.image_url, 400),
-      sortOrder: Math.trunc(c.sort_order),
-      isActive: true,
-      updatedAt: serverTimestamp(),
+    ops.push({
+      ref: doc(db, 'categories', slug),
+      data: {
+        slug,
+        name: clampStr(c.name, 120),
+        description: clampStr(c.description, 500),
+        imageUrl: clampStr(c.image_url, BLUEPRINT_LIMITS.categoryImageUrlMax),
+        sortOrder: Math.trunc(c.sort_order),
+        isActive: true,
+        updatedAt: serverTimestamp(),
+      },
     });
   }
 
-  for (const item of DEFAULT_PRODUCT_DETAILS) {
+  for (const item of ALL_CATALOG_PRODUCTS) {
     const p = item.product;
     const slug = sanitizeId(p.slug);
     const grades = JSON.parse(p.grades_json || '[]') as string[];
     const packaging = JSON.parse(p.packaging_options_json || '[]') as string[];
     const applications = JSON.parse(p.applications_json || '[]') as string[];
-    batch.set(doc(db, 'products', slug), {
-      slug,
-      name: clampStr(p.name, 160),
-      categorySlug: clampStr(p.category_slug, 80),
-      categoryName: clampStr(p.category_name, 120),
-      shortDescription: clampStr(p.short_description, 600),
-      fullDescription: clampStr(p.full_description, 5000),
-      moq: clampStr(p.moq, 120),
-      origin: clampStr(p.origin, 160),
-      primaryImage: clampStr(p.primary_image, 400),
-      gallery: item.gallery.slice(0, 15),
-      grades: grades.slice(0, 25),
-      packagingOptions: packaging.slice(0, 25),
-      applications: applications.slice(0, 25),
-      specifications: item.specifications.slice(0, 30),
-      seoTitle: clampStr(p.seo_title, 160),
-      seoDescription: clampStr(p.seo_description, 400),
-      isPublished: true,
-      featured: true,
-      sortOrder: Math.trunc(p.sort_order),
-      updatedAt: serverTimestamp(),
+    ops.push({
+      ref: doc(db, 'products', slug),
+      data: {
+        slug,
+        sku: clampStr(p.sku, BLUEPRINT_LIMITS.skuMax),
+        name: clampStr(p.name, 160),
+        categorySlug: clampStr(p.category_slug, 80),
+        categoryName: clampStr(p.category_name, 120),
+        subcategory: clampStr(p.subcategory, BLUEPRINT_LIMITS.subcategoryMax),
+        shortDescription: clampStr(p.short_description, 600),
+        fullDescription: clampStr(p.full_description, 5000),
+        textureGrainSize: clampStr(p.texture_grain_size, BLUEPRINT_LIMITS.textureMax),
+        naturalColorAppearance: clampStr(p.natural_color_appearance, BLUEPRINT_LIMITS.textureMax),
+        ingredientsComposition: clampStr(p.ingredients_composition, BLUEPRINT_LIMITS.ingredientsMax),
+        wholesaleInfo: clampStr(p.wholesale_info, BLUEPRINT_LIMITS.wholesaleMax),
+        storageInstructions: clampStr(p.storage_instructions, BLUEPRINT_LIMITS.storageMax),
+        shelfLife: clampStr(p.shelf_life, BLUEPRINT_LIMITS.shelfLifeMax),
+        qaDocumentation: clampStr(p.qa_documentation, BLUEPRINT_LIMITS.qaDocMax),
+        moq: clampStr(p.moq, 120),
+        origin: clampStr(p.origin, 160),
+        primaryImage: clampStr(p.primary_image, BLUEPRINT_LIMITS.primaryImageMax),
+        gallery: item.gallery.slice(0, 8),
+        grades: grades.slice(0, 25),
+        packagingOptions: packaging.slice(0, 25),
+        applications: applications.slice(0, 25),
+        specifications: item.specifications.slice(0, 30),
+        exportSpecs: p.export_specs || {},
+        faqs: (p.faqs || []).slice(0, 12),
+        privateLabelEnabled: p.private_label_enabled !== false,
+        seoTitle: clampStr(p.seo_title, 160),
+        seoDescription: clampStr(p.seo_description, 400),
+        seoKeywords: clampStr(p.seo_keywords, BLUEPRINT_LIMITS.seoKeywordsMax),
+        isPublished: true,
+        featured: true,
+        sortOrder: Math.trunc(p.sort_order),
+        updatedAt: serverTimestamp(),
+      },
+    });
+  }
+
+  for (const pk of ALL_PRODUCT_PACKAGING) {
+    const slug = sanitizeId(pk.slug);
+    ops.push({
+      ref: doc(db, 'productPackaging', slug),
+      data: {
+        ...pk,
+        slug,
+        productSlug: sanitizeId(pk.productSlug),
+        updatedAt: serverTimestamp(),
+      },
+    });
+  }
+
+  for (const m of DEFAULT_SHIPPING_METHODS) {
+    const slug = sanitizeId(m.slug);
+    ops.push({
+      ref: doc(db, 'shippingMethods', slug),
+      data: {
+        ...m,
+        slug,
+        updatedAt: serverTimestamp(),
+      },
+    });
+  }
+
+  for (const r of DEFAULT_SHIPPING_RATES) {
+    const slug = sanitizeId(r.slug);
+    ops.push({
+      ref: doc(db, 'shippingRates', slug),
+      data: {
+        ...r,
+        categorySlug: clampStr(r.categorySlug || 'all', 80),
+        handlingFeeUsd: Math.max(0, Number(r.handlingFeeUsd ?? 0)),
+        slug,
+        updatedAt: serverTimestamp(),
+      },
     });
   }
 
   for (const d of DEFAULT_DESTINATIONS) {
     const slug = sanitizeId(`${d.country_code}-${d.country_name}`.toLowerCase());
-    batch.set(doc(db, 'exportDestinations', slug), {
-      slug,
-      countryName: clampStr(d.country_name, 120),
-      countryCode: clampStr(d.country_code, 10),
-      region: clampStr(d.region, 80),
-      shippingMethods: clampStr(d.shipping_methods, 160),
-      transitTimeDays: clampStr(d.transit_time_days, 60),
-      minOrderVolume: clampStr(d.min_order_volume, 100),
-      notes: clampStr(d.notes, 400),
-      mapX: Number(d.map_x),
-      mapY: Number(d.map_y),
-      isActive: true,
-      updatedAt: serverTimestamp(),
+    ops.push({
+      ref: doc(db, 'exportDestinations', slug),
+      data: {
+        slug,
+        countryName: clampStr(d.country_name, 120),
+        countryCode: clampStr(d.country_code, 10),
+        region: clampStr(d.region, 80),
+        shippingMethods: clampStr(d.shipping_methods, 160),
+        transitTimeDays: clampStr(d.transit_time_days, 60),
+        minOrderVolume: clampStr(d.min_order_volume, 100),
+        notes: clampStr(d.notes, 400),
+        mapX: Number(d.map_x),
+        mapY: Number(d.map_y),
+        isActive: true,
+        updatedAt: serverTimestamp(),
+      },
     });
   }
 
   for (const pk of DEFAULT_PACKAGING) {
     const slug = sanitizeId(pk.name.toLowerCase());
-    batch.set(doc(db, 'packagingOptions', slug), {
-      slug,
-      name: clampStr(pk.name, 140),
-      categoryType: clampStr(pk.category_type, 80),
-      sizesAvailable: clampStr(pk.sizes_available, 200),
-      material: clampStr(pk.material, 160),
-      privateLabelSupported: pk.private_label_supported !== 0,
-      moq: clampStr(pk.moq, 120),
-      description: clampStr(pk.description, 500),
-      imageUrl: clampStr(pk.image_url, 400),
-      isActive: true,
-      updatedAt: serverTimestamp(),
+    ops.push({
+      ref: doc(db, 'packagingOptions', slug),
+      data: {
+        slug,
+        name: clampStr(pk.name, 140),
+        categoryType: clampStr(pk.category_type, 80),
+        sizesAvailable: clampStr(pk.sizes_available, 200),
+        material: clampStr(pk.material, 160),
+        privateLabelSupported: pk.private_label_supported !== 0,
+        moq: clampStr(pk.moq, 120),
+        description: clampStr(pk.description, 500),
+        imageUrl: clampStr(pk.image_url, 400),
+        isActive: true,
+        updatedAt: serverTimestamp(),
+      },
     });
   }
 
   for (const post of DEFAULT_BLOG_POSTS) {
     const slug = sanitizeId(post.slug);
-    batch.set(doc(db, 'blogPosts', slug), {
-      slug,
-      title: clampStr(post.title, 200),
-      excerpt: clampStr(post.excerpt, 600),
-      content: clampStr(post.content, 20000),
-      featuredImage: clampStr(post.featured_image, 400),
-      authorName: clampStr(post.author_name, 100),
-      categoryName: clampStr(post.category_name, 100),
-      categorySlug: clampStr(post.category_slug, 80),
-      seoTitle: clampStr(post.seo_title, 160),
-      seoDescription: clampStr(post.seo_description, 400),
-      status: 'published',
-      publishedAt: clampStr(post.published_at, 40),
-      updatedAt: serverTimestamp(),
+    ops.push({
+      ref: doc(db, 'blogPosts', slug),
+      data: {
+        slug,
+        title: clampStr(post.title, 200),
+        excerpt: clampStr(post.excerpt, 600),
+        content: clampStr(post.content, 20000),
+        featuredImage: clampStr(post.featured_image, 400),
+        authorName: clampStr(post.author_name, 100),
+        categoryName: clampStr(post.category_name, 100),
+        categorySlug: clampStr(post.category_slug, 80),
+        seoTitle: clampStr(post.seo_title, 160),
+        seoDescription: clampStr(post.seo_description, 400),
+        status: 'published',
+        publishedAt: clampStr(post.published_at, 40),
+        updatedAt: serverTimestamp(),
+      },
     });
   }
 
   for (const t of DEFAULT_TESTIMONIALS) {
     const slug = sanitizeId(t.customer_name.toLowerCase());
-    batch.set(doc(db, 'testimonials', slug), {
-      slug,
-      customerName: clampStr(t.customer_name, 120),
-      companyName: clampStr(t.company_name, 140),
-      country: clampStr(t.country, 100),
-      quoteText: clampStr(t.quote_text, 1000),
-      rating: Math.trunc(t.rating),
-      isSample: t.is_sample === 1,
-      isPublished: true,
-      sortOrder: t.id,
-      updatedAt: serverTimestamp(),
+    ops.push({
+      ref: doc(db, 'testimonials', slug),
+      data: {
+        slug,
+        customerName: clampStr(t.customer_name, 120),
+        companyName: clampStr(t.company_name, 140),
+        country: clampStr(t.country, 100),
+        quoteText: clampStr(t.quote_text, 1000),
+        rating: Math.trunc(t.rating),
+        isSample: t.is_sample === 1,
+        isPublished: true,
+        sortOrder: t.id,
+        updatedAt: serverTimestamp(),
+      },
     });
   }
 
   for (const s of DEFAULT_HOME_SECTIONS) {
     const key = sanitizeId(s.section_key, 80);
-    batch.set(doc(db, 'pageSections', key), {
-      sectionKey: key,
-      pageSlug: 'home',
-      sectionType: clampStr(s.section_type, 80),
-      title: clampStr(s.title, 200),
-      subtitle: clampStr(s.subtitle, 500),
-      content: JSON.parse(s.content_json || '{}'),
-      layoutVariant: clampStr(s.layout_variant || 'default', 60),
-      sortOrder: Math.trunc(s.sort_order),
-      isEnabled: s.is_enabled === 1,
-      updatedAt: serverTimestamp(),
+    ops.push({
+      ref: doc(db, 'pageSections', key),
+      data: {
+        sectionKey: key,
+        pageSlug: 'home',
+        sectionType: clampStr(s.section_type, 80),
+        title: clampStr(s.title, 200),
+        subtitle: clampStr(s.subtitle, 500),
+        content: JSON.parse(s.content_json || '{}'),
+        layoutVariant: clampStr(s.layout_variant || 'default', 60),
+        sortOrder: Math.trunc(s.sort_order),
+        isEnabled: s.is_enabled === 1,
+        updatedAt: serverTimestamp(),
+      },
     });
   }
 
   for (const pg of DEFAULT_CMS_PAGES) {
     const slug = sanitizeId(pg.slug);
-    batch.set(doc(db, 'cmsPages', slug), {
-      slug,
-      pageTitle: clampStr(pg.pageTitle, 200),
-      seoTitle: clampStr(pg.seoTitle, 160),
-      seoDescription: clampStr(pg.seoDescription, 400),
-      content: pg.content,
-      isPublic: true,
-      updatedAt: serverTimestamp(),
+    ops.push({
+      ref: doc(db, 'cmsPages', slug),
+      data: {
+        slug,
+        pageTitle: clampStr(pg.pageTitle, 200),
+        seoTitle: clampStr(pg.seoTitle, 160),
+        seoDescription: clampStr(pg.seoDescription, 400),
+        content: pg.content,
+        isPublic: true,
+        updatedAt: serverTimestamp(),
+      },
     });
   }
 
   try {
-    await batch.commit();
+    await commitChunkedBatchWrites(ops, 350);
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, 'batch-seed');
   }
@@ -1539,7 +1943,7 @@ export async function seedAllDefaultsToFirestore(forceOverwrite = false): Promis
     seeded: true,
     counts: {
       categories: DEFAULT_CATEGORIES.length,
-      products: DEFAULT_PRODUCT_DETAILS.length,
+      products: ALL_CATALOG_PRODUCTS.length,
       blogPosts: DEFAULT_BLOG_POSTS.length,
       cmsPages: DEFAULT_CMS_PAGES.length,
     },

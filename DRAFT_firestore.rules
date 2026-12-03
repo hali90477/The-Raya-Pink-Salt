@@ -57,6 +57,18 @@ service cloud.firestore {
         && (arr.size() == 0 || arr[0] is map);
     }
 
+    function isSafeImageStr(s, maxLen) {
+      return s is string
+        && s.size() <= maxLen
+        && (s.size() == 0 || s.matches('^(https?://|/|data:image/(png|jpeg|jpg|webp|gif);base64,).*'));
+    }
+
+    function isSafeArtworkStr(s, maxLen) {
+      return s is string
+        && s.size() <= maxLen
+        && (s.size() == 0 || s.matches('^(https?://|/|data:(image/(png|jpeg|jpg|webp|gif)|application/pdf);base64,).*'));
+    }
+
     // =====================================
     // Validation Blueprints
     // =====================================
@@ -99,7 +111,7 @@ service cloud.firestore {
         && data.slug.size() >= 2
         && data.name is string && data.name.size() >= 2 && data.name.size() <= 120
         && (!('description' in data) || (data.description is string && data.description.size() <= 500))
-        && (!('imageUrl' in data) || (data.imageUrl is string && data.imageUrl.size() <= 400))
+        && (!('imageUrl' in data) || (data.imageUrl is string && data.imageUrl.size() <= 250000 && (data.imageUrl.size() == 0 || data.imageUrl.matches('^(https?://|/|data:image/(png|jpeg|jpg|webp|gif);base64,).*'))))
         && (!('sortOrder' in data) || data.sortOrder is int)
         && data.isActive is bool
         && data.updatedAt is timestamp;
@@ -108,31 +120,180 @@ service cloud.firestore {
     function isValidProduct(data) {
       return data.keys().hasAll(['slug', 'name', 'isPublished', 'updatedAt'])
         && data.keys().hasOnly([
-          'slug', 'name', 'categorySlug', 'categoryName', 'shortDescription', 'fullDescription',
+          'slug', 'sku', 'name', 'categorySlug', 'categoryName', 'subcategory',
+          'shortDescription', 'fullDescription',
+          'textureGrainSize', 'naturalColorAppearance', 'ingredientsComposition',
+          'wholesaleInfo', 'storageInstructions', 'shelfLife', 'qaDocumentation',
           'moq', 'origin', 'primaryImage', 'gallery', 'grades', 'packagingOptions',
-          'applications', 'specifications', 'seoTitle', 'seoDescription',
+          'applications', 'specifications', 'exportSpecs', 'faqs', 'privateLabelEnabled',
+          'seoTitle', 'seoDescription', 'seoKeywords',
           'isPublished', 'featured', 'sortOrder', 'updatedAt'
         ])
         && isValidId(data.slug)
         && data.slug.size() >= 2
+        && (!('sku' in data) || (data.sku is string && data.sku.size() <= 60))
         && data.name is string && data.name.size() >= 2 && data.name.size() <= 160
         && (!('categorySlug' in data) || (data.categorySlug is string && data.categorySlug.size() <= 80))
         && (!('categoryName' in data) || (data.categoryName is string && data.categoryName.size() <= 120))
+        && (!('subcategory' in data) || (data.subcategory is string && data.subcategory.size() <= 100))
         && (!('shortDescription' in data) || (data.shortDescription is string && data.shortDescription.size() <= 600))
         && (!('fullDescription' in data) || (data.fullDescription is string && data.fullDescription.size() <= 5000))
+        && (!('textureGrainSize' in data) || (data.textureGrainSize is string && data.textureGrainSize.size() <= 500))
+        && (!('naturalColorAppearance' in data) || (data.naturalColorAppearance is string && data.naturalColorAppearance.size() <= 500))
+        && (!('ingredientsComposition' in data) || (data.ingredientsComposition is string && data.ingredientsComposition.size() <= 700))
+        && (!('wholesaleInfo' in data) || (data.wholesaleInfo is string && data.wholesaleInfo.size() <= 1200))
+        && (!('storageInstructions' in data) || (data.storageInstructions is string && data.storageInstructions.size() <= 600))
+        && (!('shelfLife' in data) || (data.shelfLife is string && data.shelfLife.size() <= 240))
+        && (!('qaDocumentation' in data) || (data.qaDocumentation is string && data.qaDocumentation.size() <= 800))
         && (!('moq' in data) || (data.moq is string && data.moq.size() <= 120))
         && (!('origin' in data) || (data.origin is string && data.origin.size() <= 160))
-        && (!('primaryImage' in data) || (data.primaryImage is string && data.primaryImage.size() <= 400))
-        && (!('gallery' in data) || isStringList(data.gallery, 15, 400))
+        && (!('primaryImage' in data) || isSafeImageStr(data.primaryImage, 250000))
+        && (!('gallery' in data) || isStringList(data.gallery, 8, 120000))
         && (!('grades' in data) || isStringList(data.grades, 25, 160))
         && (!('packagingOptions' in data) || isStringList(data.packagingOptions, 25, 200))
         && (!('applications' in data) || isStringList(data.applications, 25, 160))
         && (!('specifications' in data) || isMapList(data.specifications, 30))
+        && (!('exportSpecs' in data) || (data.exportSpecs is map && data.exportSpecs.keys().size() <= 25))
+        && (!('faqs' in data) || isMapList(data.faqs, 12))
+        && (!('privateLabelEnabled' in data) || data.privateLabelEnabled is bool)
         && (!('seoTitle' in data) || (data.seoTitle is string && data.seoTitle.size() <= 160))
         && (!('seoDescription' in data) || (data.seoDescription is string && data.seoDescription.size() <= 400))
+        && (!('seoKeywords' in data) || (data.seoKeywords is string && data.seoKeywords.size() <= 300))
         && data.isPublished is bool
         && (!('featured' in data) || data.featured is bool)
         && (!('sortOrder' in data) || data.sortOrder is int)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidProductPackaging(data) {
+      return data.keys().hasAll([
+          'slug', 'productSlug', 'name', 'packagingType', 'moq', 'isActive', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'slug', 'productSlug', 'name', 'packagingType', 'material',
+          'weightsAvailable', 'defaultWeight', 'weightKg', 'dimensions',
+          'description', 'images', 'moq', 'moqUnit', 'moqBySize',
+          'pricingMode', 'unitPriceUsd', 'customBrandingAvailable',
+          'privateLabelAvailable', 'specifications', 'sortOrder', 'isActive', 'updatedAt'
+        ])
+        && isValidId(data.slug) && data.slug.size() >= 2
+        && isValidId(data.productSlug) && data.productSlug.size() >= 2
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 140
+        && data.packagingType in ['retail', 'bulk', 'custom']
+        && (!('material' in data) || (data.material is string && data.material.size() <= 200))
+        && (!('weightsAvailable' in data) || isStringList(data.weightsAvailable, 15, 60))
+        && (!('defaultWeight' in data) || (data.defaultWeight is string && data.defaultWeight.size() <= 60))
+        && (!('weightKg' in data) || (data.weightKg is number && data.weightKg >= 0))
+        && (!('dimensions' in data) || (data.dimensions is string && data.dimensions.size() <= 160))
+        && (!('description' in data) || (data.description is string && data.description.size() <= 1000))
+        && (!('images' in data) || isMapList(data.images, 6))
+        && data.moq is int && data.moq >= 1
+        && (!('moqUnit' in data) || (data.moqUnit is string && data.moqUnit.size() <= 40))
+        && (!('moqBySize' in data) || isMapList(data.moqBySize, 15))
+        && (!('pricingMode' in data) || data.pricingMode in ['quote', 'fixed'])
+        && (!('unitPriceUsd' in data) || (data.unitPriceUsd is number && data.unitPriceUsd >= 0))
+        && (!('customBrandingAvailable' in data) || data.customBrandingAvailable is bool)
+        && (!('privateLabelAvailable' in data) || data.privateLabelAvailable is bool)
+        && (!('specifications' in data) || isMapList(data.specifications, 20))
+        && (!('sortOrder' in data) || data.sortOrder is int)
+        && data.isActive is bool
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidShippingMethod(data) {
+      return data.keys().hasAll(['slug', 'name', 'carrierType', 'isActive', 'updatedAt'])
+        && data.keys().hasOnly([
+          'slug', 'name', 'carrierType', 'description', 'defaultLeadTime',
+          'supportsRetail', 'supportsBulk', 'sortOrder', 'isActive', 'updatedAt'
+        ])
+        && isValidId(data.slug) && data.slug.size() >= 2
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 120
+        && data.carrierType in ['sea', 'air', 'courier', 'custom']
+        && (!('description' in data) || (data.description is string && data.description.size() <= 400))
+        && (!('defaultLeadTime' in data) || (data.defaultLeadTime is string && data.defaultLeadTime.size() <= 80))
+        && (!('supportsRetail' in data) || data.supportsRetail is bool)
+        && (!('supportsBulk' in data) || data.supportsBulk is bool)
+        && (!('sortOrder' in data) || data.sortOrder is int)
+        && data.isActive is bool
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidShippingRate(data) {
+      return data.keys().hasAll([
+          'slug', 'destinationCode', 'destinationName', 'methodSlug', 'quoteOnly', 'isActive', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'slug', 'destinationCode', 'destinationName', 'methodSlug', 'methodName', 'categorySlug',
+          'packagingType', 'chargeBasis', 'ratePerKgUsd', 'flatFeeUsd', 'handlingFeeUsd', 'minChargeUsd',
+          'minWeightKg', 'maxWeightKg', 'transitDays', 'quoteOnly', 'notes', 'isActive', 'updatedAt'
+        ])
+        && isValidId(data.slug) && data.slug.size() >= 2
+        && data.destinationCode is string && data.destinationCode.size() >= 2 && data.destinationCode.size() <= 16
+        && data.destinationName is string && data.destinationName.size() >= 2 && data.destinationName.size() <= 120
+        && data.methodSlug is string && data.methodSlug.size() >= 2 && data.methodSlug.size() <= 128
+        && (!('methodName' in data) || (data.methodName is string && data.methodName.size() <= 120))
+        && (!('categorySlug' in data) || (data.categorySlug is string && data.categorySlug.size() <= 80))
+        && (!('packagingType' in data) || data.packagingType in ['all', 'retail', 'bulk'])
+        && (!('chargeBasis' in data) || data.chargeBasis in ['weight', 'order'])
+        && (!('ratePerKgUsd' in data) || (data.ratePerKgUsd is number && data.ratePerKgUsd >= 0))
+        && (!('flatFeeUsd' in data) || (data.flatFeeUsd is number && data.flatFeeUsd >= 0))
+        && (!('handlingFeeUsd' in data) || (data.handlingFeeUsd is number && data.handlingFeeUsd >= 0))
+        && (!('minChargeUsd' in data) || (data.minChargeUsd is number && data.minChargeUsd >= 0))
+        && (!('minWeightKg' in data) || (data.minWeightKg is number && data.minWeightKg >= 0))
+        && (!('maxWeightKg' in data) || (data.maxWeightKg is number && data.maxWeightKg >= 0))
+        && (!('transitDays' in data) || (data.transitDays is string && data.transitDays.size() <= 60))
+        && data.quoteOnly is bool
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 400))
+        && data.isActive is bool
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCustomizationInquiry(data) {
+      return data.keys().hasAll([
+          'referenceCode', 'ownerUid', 'fullName', 'businessEmail', 'country',
+          'brandName', 'packagingType', 'quantityRequired', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'referenceCode', 'ownerUid', 'fullName', 'companyName', 'businessEmail',
+          'phoneWhatsapp', 'country', 'brandName', 'categorySlug', 'categoryName',
+          'productSlug', 'productName', 'selectedProducts',
+          'packagingType', 'packagingMaterial', 'weightSize', 'quantityRequired',
+          'frontLabelNotes', 'backLabelNotes', 'artworkFileName', 'artworkDataUrl',
+          'logoFileName', 'logoDataUrl', 'foodGradeRequirements', 'sampleRequested',
+          'targetLeadTime', 'destinationPortCity', 'additionalNotes', 'status',
+          'createdAt', 'updatedAt'
+        ])
+        && data.referenceCode is string && data.referenceCode.size() >= 5 && data.referenceCode.size() <= 64
+        && data.referenceCode.matches('^[a-zA-Z0-9_\\-]+$')
+        && isValidId(data.ownerUid)
+        && data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 140
+        && (!('companyName' in data) || (data.companyName is string && data.companyName.size() <= 160))
+        && data.businessEmail is string && data.businessEmail.size() >= 5 && data.businessEmail.size() <= 160
+        && (!('phoneWhatsapp' in data) || (data.phoneWhatsapp is string && data.phoneWhatsapp.size() <= 40))
+        && data.country is string && data.country.size() >= 2 && data.country.size() <= 100
+        && data.brandName is string && data.brandName.size() >= 1 && data.brandName.size() <= 140
+        && (!('categorySlug' in data) || (data.categorySlug is string && data.categorySlug.size() <= 80))
+        && (!('categoryName' in data) || (data.categoryName is string && data.categoryName.size() <= 120))
+        && (!('productSlug' in data) || (data.productSlug is string && data.productSlug.size() <= 128))
+        && (!('productName' in data) || (data.productName is string && data.productName.size() <= 160))
+        && (!('selectedProducts' in data) || isStringList(data.selectedProducts, 25, 160))
+        && data.packagingType is string && data.packagingType.size() >= 2 && data.packagingType.size() <= 120
+        && (!('packagingMaterial' in data) || (data.packagingMaterial is string && data.packagingMaterial.size() <= 160))
+        && (!('weightSize' in data) || (data.weightSize is string && data.weightSize.size() <= 80))
+        && data.quantityRequired is string && data.quantityRequired.size() >= 1 && data.quantityRequired.size() <= 120
+        && (!('frontLabelNotes' in data) || (data.frontLabelNotes is string && data.frontLabelNotes.size() <= 1000))
+        && (!('backLabelNotes' in data) || (data.backLabelNotes is string && data.backLabelNotes.size() <= 1000))
+        && (!('artworkFileName' in data) || (data.artworkFileName is string && data.artworkFileName.size() <= 200))
+        && (!('artworkDataUrl' in data) || isSafeArtworkStr(data.artworkDataUrl, 250000))
+        && (!('logoFileName' in data) || (data.logoFileName is string && data.logoFileName.size() <= 200))
+        && (!('logoDataUrl' in data) || isSafeImageStr(data.logoDataUrl, 250000))
+        && (!('foodGradeRequirements' in data) || (data.foodGradeRequirements is string && data.foodGradeRequirements.size() <= 600))
+        && (!('sampleRequested' in data) || data.sampleRequested is bool)
+        && (!('targetLeadTime' in data) || (data.targetLeadTime is string && data.targetLeadTime.size() <= 80))
+        && (!('destinationPortCity' in data) || (data.destinationPortCity is string && data.destinationPortCity.size() <= 160))
+        && (!('additionalNotes' in data) || (data.additionalNotes is string && data.additionalNotes.size() <= 2000))
+        && data.status in ['New', 'Reviewing', 'Sample Sent', 'Quoted', 'Approved', 'Archived']
+        && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
 
@@ -480,12 +641,106 @@ service cloud.firestore {
         && incoming().slug == existing().slug
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly([
-          'name', 'categorySlug', 'categoryName', 'shortDescription', 'fullDescription',
+          'sku', 'name', 'categorySlug', 'categoryName', 'subcategory',
+          'shortDescription', 'fullDescription',
+          'textureGrainSize', 'naturalColorAppearance', 'ingredientsComposition',
+          'wholesaleInfo', 'storageInstructions', 'shelfLife', 'qaDocumentation',
           'moq', 'origin', 'primaryImage', 'gallery', 'grades', 'packagingOptions',
-          'applications', 'specifications', 'seoTitle', 'seoDescription',
+          'applications', 'specifications', 'exportSpecs', 'faqs', 'privateLabelEnabled',
+          'seoTitle', 'seoDescription', 'seoKeywords',
           'isPublished', 'featured', 'sortOrder', 'updatedAt'
         ]);
       allow delete: if isValidId(productId) && isAdmin();
+    }
+
+    match /productPackaging/{packagingId} {
+      allow get: if isValidId(packagingId) && (existing().isActive == true || isAdmin());
+      allow list: if resource.data.isActive == true || isRootAdmin();
+      allow create: if isValidId(packagingId)
+        && isAdmin()
+        && isValidProductPackaging(incoming())
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(packagingId)
+        && isValidProductPackaging(incoming())
+        && isAdmin()
+        && incoming().slug == existing().slug
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'productSlug', 'name', 'packagingType', 'material',
+          'weightsAvailable', 'defaultWeight', 'weightKg', 'dimensions',
+          'description', 'images', 'moq', 'moqUnit', 'moqBySize',
+          'pricingMode', 'unitPriceUsd', 'customBrandingAvailable',
+          'privateLabelAvailable', 'specifications', 'sortOrder', 'isActive', 'updatedAt'
+        ]);
+      allow delete: if isValidId(packagingId) && isAdmin();
+    }
+
+    match /shippingMethods/{methodId} {
+      allow get: if isValidId(methodId) && (existing().isActive == true || isAdmin());
+      allow list: if resource.data.isActive == true || isRootAdmin();
+      allow create: if isValidId(methodId)
+        && isAdmin()
+        && isValidShippingMethod(incoming())
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(methodId)
+        && isValidShippingMethod(incoming())
+        && isAdmin()
+        && incoming().slug == existing().slug
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'carrierType', 'description', 'defaultLeadTime',
+          'supportsRetail', 'supportsBulk', 'sortOrder', 'isActive', 'updatedAt'
+        ]);
+      allow delete: if isValidId(methodId) && isAdmin();
+    }
+
+    match /shippingRates/{rateId} {
+      allow get: if isValidId(rateId) && (existing().isActive == true || isAdmin());
+      allow list: if resource.data.isActive == true || isRootAdmin();
+      allow create: if isValidId(rateId)
+        && isAdmin()
+        && isValidShippingRate(incoming())
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(rateId)
+        && isValidShippingRate(incoming())
+        && isAdmin()
+        && incoming().slug == existing().slug
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'destinationCode', 'destinationName', 'methodSlug', 'methodName', 'categorySlug',
+          'packagingType', 'chargeBasis', 'ratePerKgUsd', 'flatFeeUsd', 'handlingFeeUsd', 'minChargeUsd',
+          'minWeightKg', 'maxWeightKg', 'transitDays', 'quoteOnly', 'notes', 'isActive', 'updatedAt'
+        ]);
+      allow delete: if isValidId(rateId) && isAdmin();
+    }
+
+    match /customizationInquiries/{inquiryId} {
+      allow get: if isValidId(inquiryId) && (isAdmin() || (isVerified() && existing().ownerUid == request.auth.uid));
+      allow list: if isVerified() && (resource.data.ownerUid == request.auth.uid || request.auth.token.email == 'rajalihassan59@gmail.com');
+      allow create: if isValidId(inquiryId)
+        && isVerified()
+        && isValidCustomizationInquiry(incoming())
+        && incoming().ownerUid == request.auth.uid
+        && incoming().status == 'New'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(inquiryId)
+        && isValidCustomizationInquiry(incoming())
+        && incoming().referenceCode == existing().referenceCode
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'additionalNotes', 'updatedAt'])) ||
+          (
+            isVerified()
+            && existing().ownerUid == request.auth.uid
+            && !(existing().status in ['Approved', 'Archived'])
+            && incoming().status == existing().status
+            && incoming().diff(existing()).affectedKeys().hasOnly(['quantityRequired', 'frontLabelNotes', 'backLabelNotes', 'additionalNotes', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(inquiryId) && isAdmin();
     }
 
     match /inquiries/{inquiryId} {
