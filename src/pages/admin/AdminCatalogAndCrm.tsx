@@ -7,9 +7,11 @@ import {
   FilePlus2,
   ImagePlus,
   Mail,
+  Package,
   Plus,
   RotateCcw,
   Search,
+  Sparkles,
   Trash2,
   Upload,
   X,
@@ -36,8 +38,20 @@ import {
   type AdminProductRecord,
   type ProductSpecItem,
 } from '../../services/firestoreBackend';
-import { syncFullCatalogAndShippingToFirestore } from '../../services/edibleBackend';
-import type { ProductCategory, ProductExportSpecs, ProductFaqItem } from '../../types/raya';
+import {
+  createStandardPackagingsForProductInFirestore,
+  listProductPackagingFromFirestore,
+  saveProductPackagingToFirestore,
+  syncFullCatalogAndShippingToFirestore,
+} from '../../services/edibleBackend';
+import type {
+  PackagingImageItem,
+  PackagingImageView,
+  ProductCategory,
+  ProductExportSpecs,
+  ProductFaqItem,
+  ProductPackagingItem,
+} from '../../types/raya';
 import {
   buildCsv,
   computeLineTotal,
@@ -239,7 +253,11 @@ export const AdminProductsPanel: React.FC = () => {
   const [products, setProducts] = useState<AdminProductRecord[]>([]);
   const [categories, setCategories] = useState<ProductCategory[]>([]);
   const [editing, setEditing] = useState<ProductEditorState | null>(null);
-  const [editorTab, setEditorTab] = useState<'basic' | 'edible' | 'export' | 'seo'>('basic');
+  const [editorTab, setEditorTab] = useState<'basic' | 'edible' | 'export' | 'seo' | 'packaging'>('basic');
+  const [modalPackagings, setModalPackagings] = useState<ProductPackagingItem[]>([]);
+  const [loadingModalPkgs, setLoadingModalPkgs] = useState(false);
+  const [pkgBusyKey, setPkgBusyKey] = useState<string | null>(null);
+  const [generatingModalPkgs, setGeneratingModalPkgs] = useState(false);
   const [editingCat, setEditingCat] = useState<CategoryEditorState | null>(null);
   const [uploadingCatSlug, setUploadingCatSlug] = useState<string | null>(null);
   const [uploadingProdImg, setUploadingProdImg] = useState(false);
@@ -274,10 +292,31 @@ export const AdminProductsPanel: React.FC = () => {
     void load();
   }, [load]);
 
-  const openEditor = (p?: AdminProductRecord, duplicate = false) => {
+  const loadModalPackagings = useCallback(async (productSlug: string) => {
+    if (!productSlug) {
+      setModalPackagings([]);
+      return;
+    }
+    setLoadingModalPkgs(true);
+    try {
+      const pkgs = await listProductPackagingFromFirestore(productSlug, true);
+      setModalPackagings(pkgs.sort((a, b) => a.sortOrder - b.sortOrder));
+    } catch {
+      setModalPackagings([]);
+    } finally {
+      setLoadingModalPkgs(false);
+    }
+  }, []);
+
+  const openEditor = (
+    p?: AdminProductRecord,
+    duplicate = false,
+    initialTab: 'basic' | 'edible' | 'export' | 'seo' | 'packaging' = 'basic'
+  ) => {
     setErrMsg(null);
-    setEditorTab('basic');
+    setEditorTab(initialTab);
     if (!p) {
+      setModalPackagings([]);
       setEditing({
         isNew: true,
         slug: '',
@@ -383,6 +422,72 @@ export const AdminProductsPanel: React.FC = () => {
       sort_order: duplicate ? products.length + 1 : p.sort_order || 10,
       specifications: p.specifications || [],
     });
+    if (!duplicate && p.slug) {
+      void loadModalPackagings(p.slug);
+    } else {
+      setModalPackagings([]);
+    }
+  };
+
+  const handleModalPkgUpload = async (
+    pk: ProductPackagingItem,
+    view: PackagingImageView,
+    file: File | undefined
+  ) => {
+    if (!file || !editing) return;
+    const busyKey = `${pk.slug}:${view}`;
+    setPkgBusyKey(busyKey);
+    setErrMsg(null);
+    try {
+      const dataUrl = await compressImageFileToDataUrl(file, 90000);
+      const nextImages: PackagingImageItem[] = [
+        ...pk.images.filter((i) => i.view !== view),
+        { view, url: dataUrl, alt: `${editing.name || pk.productSlug} — ${pk.name} (${view})` },
+      ];
+      const saved = await saveProductPackagingToFirestore({ ...pk, images: nextImages });
+      setModalPackagings((prev) => prev.map((it) => (it.slug === saved.slug ? saved : it)));
+      setMsg(`Uploaded separate ${view} photo for "${editing.name}" → ${pk.name}.`);
+      await refreshBootstrap();
+    } catch (err) {
+      setErrMsg(err instanceof Error ? err.message : 'Unable to upload packaging photo.');
+    } finally {
+      setPkgBusyKey(null);
+    }
+  };
+
+  const handleModalPkgClear = async (pk: ProductPackagingItem, view: PackagingImageView) => {
+    const busyKey = `${pk.slug}:${view}`;
+    setPkgBusyKey(busyKey);
+    setErrMsg(null);
+    try {
+      const nextImages = pk.images.filter((i) => i.view !== view);
+      const saved = await saveProductPackagingToFirestore({ ...pk, images: nextImages });
+      setModalPackagings((prev) => prev.map((it) => (it.slug === saved.slug ? saved : it)));
+      setMsg(`Removed ${view} photo for "${editing?.name || pk.productSlug}" → ${pk.name}.`);
+      await refreshBootstrap();
+    } catch (err) {
+      setErrMsg(err instanceof Error ? err.message : 'Unable to clear packaging photo.');
+    } finally {
+      setPkgBusyKey(null);
+    }
+  };
+
+  const handleGenerateModalPackagings = async () => {
+    if (!editing) return;
+    const targetSlug = editing.slug.trim() || slugifyText(editing.name);
+    if (!targetSlug) return;
+    setGeneratingModalPkgs(true);
+    setErrMsg(null);
+    try {
+      const pkgs = await createStandardPackagingsForProductInFirestore(targetSlug, editing.category_slug);
+      setModalPackagings(pkgs.sort((a, b) => a.sortOrder - b.sortOrder));
+      setMsg(`Generated dedicated packaging formats for "${editing.name}".`);
+      await refreshBootstrap();
+    } catch (err) {
+      setErrMsg(err instanceof Error ? err.message : 'Unable to create packaging formats.');
+    } finally {
+      setGeneratingModalPkgs(false);
+    }
   };
 
   const handleProductPrimaryImageUpload = async (file: File | undefined) => {
@@ -473,9 +578,16 @@ export const AdminProductsPanel: React.FC = () => {
         sortOrder: editing.sort_order,
       });
 
+      if (editing.isNew) {
+        await createStandardPackagingsForProductInFirestore(
+          resolvedSlug,
+          selectedCat?.slug || editing.category_slug
+        ).catch(() => undefined);
+      }
+
       setMsg(
         editing.isNew
-          ? `Product "${editing.name}" permanently created in Firebase Firestore.`
+          ? `Product "${editing.name}" and its dedicated packaging slots permanently created in Firebase Firestore.`
           : `Product "${editing.name}" permanently updated in Firebase Firestore.`
       );
       setEditing(null);
@@ -953,6 +1065,15 @@ export const AdminProductsPanel: React.FC = () => {
                       <td className="px-4 py-3 text-right space-x-2 whitespace-nowrap">
                         <button
                           type="button"
+                          onClick={() => openEditor(p, false, 'packaging')}
+                          aria-label={`Upload packaging images for ${p.name}`}
+                          className="text-[#6E202A] hover:text-[#581820]"
+                          title="Upload packaging images for this product"
+                        >
+                          <Package className="w-4 h-4 inline" />
+                        </button>
+                        <button
+                          type="button"
                           onClick={() => openEditor(p)}
                           aria-label={`Edit ${p.name}`}
                           className="text-[#6E202A] hover:underline"
@@ -1045,6 +1166,7 @@ export const AdminProductsPanel: React.FC = () => {
                   ['edible', 'Specs, Care & FAQs'],
                   ['export', 'Specs & Verified Export'],
                   ['seo', 'Images & SEO'],
+                  ['packaging', `Packaging Images (${modalPackagings.length})`],
                 ] as const
               ).map(([tabKey, tabLabel]) => (
                 <button
@@ -1545,6 +1667,109 @@ export const AdminProductsPanel: React.FC = () => {
                     className="w-full px-3 py-2 rounded-lg border border-[#EAD9D6]"
                   />
                 </div>
+              </div>
+            )}
+
+            {editorTab === 'packaging' && (
+              <div className="space-y-4 text-xs">
+                {editing.isNew ? (
+                  <div className="p-4 rounded-xl bg-[#FAF2F1] border border-[#EAD9D6] text-[#6E202A]">
+                    Save this product first to generate its isolated packaging formats, then upload separate packaging photos for each format.
+                  </div>
+                ) : loadingModalPkgs ? (
+                  <div className="p-4 text-[#777174]">Loading packaging formats for {editing.name}...</div>
+                ) : modalPackagings.length === 0 ? (
+                  <div className="p-5 rounded-xl border border-dashed border-[#BD7770] text-center space-y-3">
+                    <div className="text-xs font-semibold text-[#292426]">
+                      No packaging options generated yet for {editing.name}.
+                    </div>
+                    <button
+                      type="button"
+                      disabled={generatingModalPkgs}
+                      onClick={() => void handleGenerateModalPackagings()}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#6E202A] text-white text-xs font-semibold disabled:opacity-60"
+                    >
+                      <Sparkles className="w-3.5 h-3.5" />
+                      {generatingModalPkgs ? 'Generating...' : 'Generate Standard Packaging Set'}
+                    </button>
+                  </div>
+                ) : (
+                  <>
+                    <div className="text-[11px] text-[#777174]">
+                      Uploading below saves directly for <strong className="text-[#292426]">{editing.name}</strong> ({editing.sku || editing.slug}) only — never shared across other products.
+                    </div>
+                    <div className="space-y-3">
+                      {modalPackagings.map((pk) => {
+                        const views: Array<{ view: PackagingImageView; label: string }> = [
+                          { view: 'front', label: 'Front' },
+                          { view: 'back', label: 'Back' },
+                          { view: 'side', label: 'Side' },
+                          { view: 'detail', label: 'Close-Up' },
+                        ];
+                        return (
+                          <div key={pk.slug} className="border border-[#EAD9D6] rounded-xl p-3 space-y-2.5 bg-[#FAF2F1]/30">
+                            <div className="flex items-center justify-between gap-2">
+                              <div>
+                                <div className="font-semibold text-[#292426]">{pk.name}</div>
+                                <div className="text-[10px] text-[#777174]">
+                                  MOQ {pk.moq} {pk.moqUnit} · {pk.weightsAvailable.join(', ')}
+                                </div>
+                              </div>
+                              <span className="px-2 py-0.5 rounded bg-white border border-[#EAD9D6] text-[10px] font-semibold uppercase text-[#6E202A]">
+                                {pk.packagingType}
+                              </span>
+                            </div>
+                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                              {views.map(({ view, label }) => {
+                                const current = pk.images.find((i) => i.view === view)?.url || '';
+                                const busy = pkgBusyKey === `${pk.slug}:${view}`;
+                                return (
+                                  <div key={view} className="border border-[#EFE3E1] rounded-lg p-1.5 bg-white space-y-1">
+                                    <div className="flex items-center justify-between text-[10px] font-semibold text-[#6E202A]">
+                                      <span>{label}</span>
+                                      {current && (
+                                        <button
+                                          type="button"
+                                          disabled={busy}
+                                          onClick={() => void handleModalPkgClear(pk, view)}
+                                          className="text-rose-600 hover:underline"
+                                        >
+                                          Clear
+                                        </button>
+                                      )}
+                                    </div>
+                                    <div className="aspect-[4/3] rounded bg-[#FAF2F1] overflow-hidden flex items-center justify-center">
+                                      {current ? (
+                                        <SafeImage src={current} alt={`${pk.name} ${label}`} className="w-full h-full object-cover" />
+                                      ) : (
+                                        <ImagePlus className="w-4 h-4 text-[#BD7770]/70" />
+                                      )}
+                                    </div>
+                                    <label className="w-full inline-flex items-center justify-center gap-1 px-1.5 py-1 rounded bg-[#6E202A] text-white text-[10px] font-semibold cursor-pointer">
+                                      <Upload className="w-2.5 h-2.5" />
+                                      <span>{busy ? 'Saving...' : current ? 'Replace' : 'Upload'}</span>
+                                      <input
+                                        type="file"
+                                        accept="image/png,image/jpeg,image/webp"
+                                        disabled={busy}
+                                        onChange={(e) => {
+                                          const f = e.target.files?.[0];
+                                          e.target.value = '';
+                                          void handleModalPkgUpload(pk, view, f);
+                                        }}
+                                        className="sr-only"
+                                      />
+                                    </label>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </>
+                )}
               </div>
             )}
 

@@ -4,7 +4,6 @@ import {
   buildCatalogEntry,
   buildCookingSlabPackagings,
   CAT_IMAGES,
-  PKG_IMAGES,
   type CatalogProductDetail,
 } from './catalogHelpers';
 
@@ -350,7 +349,7 @@ export const BATH_SPA_PRODUCTS: CatalogProductDetail[] = SPA_CONFIGS.map((cfg, i
     applications: ['Five-star hotel spa hydrotherapy', 'Cosmetic & beauty retail private label', 'Nail salon pedicure & reflexology', 'Home bath gift hampers'],
     moq: '500 Cosmetic Jars / Pouches · 10 Bulk Sacks / Pails',
     primaryImage: CAT_IMAGES.bathSpa,
-    gallery: [CAT_IMAGES.bathSpa, PKG_IMAGES.bathSpaSet, CAT_IMAGES.edibleFine],
+    gallery: [CAT_IMAGES.bathSpa, CAT_IMAGES.edibleFine],
     seoTitle: `${cfg.name} OEM Exporter | THE RAYA`,
     seoDescription: `${cfg.short} Supplied in frosted spa jars, barrier pouches, and 25 kg bulk bags.`,
     seoKeywords: `himalayan bath salt wholesale, private label spa salt, massage stones pakistan, ${cfg.sku.toLowerCase()}`,

@@ -148,11 +148,12 @@ export const ProductDetailPage: React.FC = () => {
       if (effectivePkg.length > 0) {
         const firstPkg = effectivePkg[0];
         const resolved = resolvePackagingSelection(firstPkg);
+        const firstUploadedView = firstPkg.images.find((i) => Boolean(i.url))?.view || 'front';
         setSelectedPkgSlug(firstPkg.slug);
         setSelectedSize(resolved.activeSizeLabel);
         setOrderQty(resolved.moq);
-        setGalleryMode('packaging');
-        setActivePkgView('front');
+        setGalleryMode(firstPkg.images.some((i) => Boolean(i.url)) ? 'packaging' : 'product');
+        setActivePkgView(firstUploadedView);
       } else {
         setSelectedPkgSlug('');
         setSelectedSize('');
@@ -283,8 +284,13 @@ export const ProductDetailPage: React.FC = () => {
     const resolved = resolvePackagingSelection(pkg);
     setSelectedSize(resolved.activeSizeLabel);
     setOrderQty(resolved.moq);
-    setGalleryMode('packaging');
-    setActivePkgView('front');
+    const firstUploaded = pkg.images.find((i) => Boolean(i.url));
+    if (firstUploaded) {
+      setGalleryMode('packaging');
+      setActivePkgView(firstUploaded.view);
+    } else {
+      setActivePkgView('front');
+    }
   };
 
   const handleSelectSize = (sizeLabel: string) => {
@@ -426,7 +432,7 @@ export const ProductDetailPage: React.FC = () => {
                     <div className="w-full h-full flex flex-col items-center justify-center p-8 text-center bg-gradient-to-br from-[#FAF2F1] to-[#F3E2DF]">
                       <Box className="w-11 h-11 text-[#6E202A]/70 mb-3" />
                       <div className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[#BD7770]">
-                        {activePackaging.packagingType.toUpperCase()} PACKAGING SPEC PREVIEW
+                        {activePackaging.packagingType.toUpperCase()} PACKAGING SLOT · {product.sku || product.slug}
                       </div>
                       <h2 className="font-serif-display text-2xl font-semibold text-[#292426] mt-1">
                         {activePackaging.name} — {activeViewSlot?.label}
@@ -436,7 +442,7 @@ export const ProductDetailPage: React.FC = () => {
                         {activePackaging.dimensions ? ` · ${activePackaging.dimensions}` : ''}
                       </p>
                       <div className="mt-4 px-3.5 py-2 rounded-lg bg-white/90 border border-[#EAD9D6] text-[11px] text-[#6E202A] font-medium">
-                        Authentic photo not uploaded yet for {activeViewSlot?.label} — upload directly via Admin &gt; Product Packaging.
+                        No separate packaging photo uploaded yet for {product.name} ({activePackaging.name} · {activeViewSlot?.label}). Upload directly in Admin &gt; Packaging &amp; MOQ.
                       </div>
                     </div>
                   )}
@@ -667,9 +673,13 @@ export const ProductDetailPage: React.FC = () => {
                           >
                             <div className="flex items-center justify-between gap-2">
                               <span className="text-xs font-semibold text-[#292426]">{pk.name}</span>
-                              {pk.privateLabelAvailable && (
+                              {pk.images.length > 0 ? (
+                                <span className="text-[10px] font-semibold text-emerald-700">
+                                  {pk.images.length} photo{pk.images.length > 1 ? 's' : ''}
+                                </span>
+                              ) : pk.privateLabelAvailable ? (
                                 <span className="text-[10px] font-medium text-[#6E202A]">OEM</span>
-                              )}
+                              ) : null}
                             </div>
                             <div className="text-[11px] text-[#777174] mt-0.5 tabular-nums">
                               MOQ {sel.moq.toLocaleString()} {sel.moqUnit} · {pk.weightsAvailable.join(', ')}
@@ -706,7 +716,14 @@ export const ProductDetailPage: React.FC = () => {
                                 : 'border-[#EAD9D6] bg-white hover:border-[#BD7770]'
                             }`}
                           >
-                            <div className="text-xs font-semibold text-[#292426]">{pk.name}</div>
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-xs font-semibold text-[#292426]">{pk.name}</span>
+                              {pk.images.length > 0 && (
+                                <span className="text-[10px] font-semibold text-emerald-700">
+                                  {pk.images.length} photo{pk.images.length > 1 ? 's' : ''}
+                                </span>
+                              )}
+                            </div>
                             <div className="text-[11px] text-[#777174] mt-0.5 tabular-nums">
                               MOQ {sel.moq.toLocaleString()} {sel.moqUnit} · {pk.weightsAvailable.join(', ')}
                             </div>

@@ -4,7 +4,6 @@ import {
   buildCatalogEntry,
   buildLampPackagings,
   CAT_IMAGES,
-  PKG_IMAGES,
   type CatalogProductDetail,
 } from './catalogHelpers';
 
@@ -231,7 +230,7 @@ export const SALT_LAMPS_PRODUCTS: CatalogProductDetail[] = LAMP_CONFIGS.map((cfg
     applications: cfg.apps,
     moq: cfg.moq,
     primaryImage: CAT_IMAGES.saltLamp,
-    gallery: [CAT_IMAGES.saltLamp, PKG_IMAGES.lampFoamBox, CAT_IMAGES.mineBulk],
+    gallery: [CAT_IMAGES.saltLamp, CAT_IMAGES.mineBulk],
     seoTitle: `${cfg.name} Wholesale Exporter | THE RAYA`,
     seoDescription: `${cfg.short} Direct Pakistani manufacturer & exporter with UL/CE cords and EPE protective boxes.`,
     seoKeywords: `himalayan salt lamp ${cfg.sub.toLowerCase()}, wholesale salt lamps pakistan, ${cfg.sku.toLowerCase()}`,

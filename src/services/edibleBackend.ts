@@ -23,9 +23,21 @@ import {
   sanitizeId,
 } from '../firebase';
 import {
+  createPackagingForEdibleProduct,
   DEFAULT_SHIPPING_METHODS,
   DEFAULT_SHIPPING_RATES,
 } from '../seed/ediblePinkSaltData';
+import {
+  buildAnimalLickPackagings,
+  buildBathSpaPackagings,
+  buildBowlServewarePackagings,
+  buildCandleHolderPackagings,
+  buildCookingSlabPackagings,
+  buildDecorPackagings,
+  buildIndustrialPackagings,
+  buildLampPackagings,
+  buildTileBrickPackagings,
+} from '../seed/catalog/catalogHelpers';
 import {
   ALL_CATALOG_PRODUCTS,
   ALL_PRODUCT_PACKAGING,
@@ -42,6 +54,17 @@ import type {
   ShippingMethodRecord,
   ShippingRateRecord,
 } from '../types/raya';
+
+export const LEGACY_SHARED_PACKAGING_IMAGES = new Set<string>([
+  '/src/assets/images/pkg_standup_pouch_1796272075648.jpg',
+  '/src/assets/images/pkg_glass_jar_shaker_1796272077128.jpg',
+  '/src/assets/images/pkg_bulk_25kg_sack_1796272076548.jpg',
+  '/src/assets/images/pkg_fibc_jumbo_bag_1796293448879.jpg',
+  '/src/assets/images/pkg_lamp_foam_box_1796293448478.jpg',
+  '/src/assets/images/pkg_tile_crate_pallet_1796293448903.jpg',
+  '/src/assets/images/pkg_bath_spa_set_1796293447702.jpg',
+  '/src/assets/images/pkg_animal_lick_block_1796293449460.jpg',
+]);
 
 export function mapDocToProductPackaging(
   slug: string,
@@ -62,7 +85,7 @@ export function mapDocToProductPackaging(
         alt: String(o.alt || ''),
       };
     })
-    .filter((i) => Boolean(i.url));
+    .filter((i) => Boolean(i.url) && !LEGACY_SHARED_PACKAGING_IMAGES.has(i.url));
 
   const moqBySizeRaw = Array.isArray(raw.moqBySize) ? raw.moqBySize : [];
   const moqBySize: PackagingSizeRule[] = moqBySizeRaw.map((item) => {
@@ -319,6 +342,80 @@ export async function deleteProductPackagingFromFirestore(slug: string): Promise
   }
 }
 
+export function buildStandardPackagingsForProduct(
+  productSlug: string,
+  categorySlug = 'edible-himalayan-pink-salt'
+): ProductPackagingItem[] {
+  const safeSlug = sanitizeId(productSlug, BLUEPRINT_LIMITS.idMax);
+  switch (categorySlug) {
+    case 'himalayan-salt-lamps':
+      return buildLampPackagings(safeSlug);
+    case 'salt-candle-holders':
+      return buildCandleHolderPackagings(safeSlug);
+    case 'salt-bowls-serveware':
+      return buildBowlServewarePackagings(safeSlug);
+    case 'salt-tiles-bricks-wall-panels':
+      return buildTileBrickPackagings(safeSlug);
+    case 'salt-cooking-collection':
+      return buildCookingSlabPackagings(safeSlug);
+    case 'bath-spa-collection':
+      return buildBathSpaPackagings(safeSlug);
+    case 'decorative-salt-collection':
+      return buildDecorPackagings(safeSlug);
+    case 'animal-salt-licks':
+      return buildAnimalLickPackagings(safeSlug);
+    case 'industrial-bulk-salt':
+      return buildIndustrialPackagings(safeSlug);
+    default:
+      return createPackagingForEdibleProduct(safeSlug);
+  }
+}
+
+export async function createStandardPackagingsForProductInFirestore(
+  productSlug: string,
+  categorySlug = 'edible-himalayan-pink-salt'
+): Promise<ProductPackagingItem[]> {
+  const safeSlug = sanitizeId(productSlug, BLUEPRINT_LIMITS.idMax);
+  const existing = await listProductPackagingFromFirestore(safeSlug, true).catch(() => []);
+  const existingSlugs = new Set(existing.map((p) => p.slug));
+  const defaults = buildStandardPackagingsForProduct(safeSlug, categorySlug);
+  const toWrite = defaults.filter((d) => !existingSlugs.has(d.slug));
+  const ops = toWrite.map((pk) => ({
+    ref: doc(db, 'productPackaging', sanitizeId(pk.slug)),
+    data: {
+      slug: sanitizeId(pk.slug),
+      productSlug: safeSlug,
+      name: clampStr(pk.name, 140),
+      packagingType: pk.packagingType,
+      material: clampStr(pk.material, 200),
+      weightsAvailable: pk.weightsAvailable,
+      defaultWeight: clampStr(pk.defaultWeight, 60),
+      weightKg: Number(pk.weightKg),
+      dimensions: clampStr(pk.dimensions, 160),
+      description: clampStr(pk.description, 1000),
+      images: [],
+      moq: Math.trunc(pk.moq),
+      moqUnit: clampStr(pk.moqUnit, 40),
+      moqBySize: pk.moqBySize,
+      pricingMode: pk.pricingMode,
+      customBrandingAvailable: pk.customBrandingAvailable,
+      privateLabelAvailable: pk.privateLabelAvailable,
+      specifications: pk.specifications,
+      sortOrder: Math.trunc(pk.sortOrder),
+      isActive: pk.isActive,
+      updatedAt: serverTimestamp(),
+    },
+  }));
+  if (ops.length > 0) {
+    try {
+      await commitChunkedBatchWrites(ops, 350);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, `productPackaging/batch/${safeSlug}`);
+    }
+  }
+  return listProductPackagingFromFirestore(safeSlug, true);
+}
+
 export async function listShippingMethodsFromFirestore(
   isAdmin = false
 ): Promise<ShippingMethodRecord[]> {
@@ -567,14 +664,18 @@ export async function deleteCustomizationInquiryFromFirestore(id: string): Promi
 }
 
 export async function commitChunkedBatchWrites(
-  ops: Array<{ ref: DocumentReference; data: Record<string, unknown> }>,
+  ops: Array<{ ref: DocumentReference; data: Record<string, unknown>; merge?: boolean }>,
   chunkSize = 350
 ): Promise<void> {
   for (let i = 0; i < ops.length; i += chunkSize) {
     const chunk = ops.slice(i, i + chunkSize);
     const batch = writeBatch(db);
     for (const op of chunk) {
-      batch.set(op.ref, op.data);
+      if (op.merge) {
+        batch.set(op.ref, op.data, { merge: true });
+      } else {
+        batch.set(op.ref, op.data);
+      }
     }
     await batch.commit();
   }
@@ -611,10 +712,13 @@ export async function syncFullCatalogAndShippingToFirestore(
   const existingCatIds = new Set(existingCatsSnap ? existingCatsSnap.docs.map((d) => d.id) : []);
   const existingProdIds = new Set(existingProdsSnap ? existingProdsSnap.docs.map((d) => d.id) : []);
   const existingPkgIds = new Set(existingPkgSnap ? existingPkgSnap.docs.map((d) => d.id) : []);
+  const existingPkgDocsById = new Map<string, Record<string, unknown>>(
+    existingPkgSnap ? existingPkgSnap.docs.map((d) => [d.id, d.data() as Record<string, unknown>]) : []
+  );
   const existingMethodIds = new Set(existingMethodsSnap ? existingMethodsSnap.docs.map((d) => d.id) : []);
   const existingRateIds = new Set(existingRatesSnap ? existingRatesSnap.docs.map((d) => d.id) : []);
 
-  const ops: Array<{ ref: DocumentReference; data: Record<string, unknown> }> = [];
+  const ops: Array<{ ref: DocumentReference; data: Record<string, unknown>; merge?: boolean }> = [];
 
   for (const c of DEFAULT_CATEGORIES) {
     const slug = sanitizeId(c.slug);
@@ -684,7 +788,25 @@ export async function syncFullCatalogAndShippingToFirestore(
 
   for (const pk of ALL_PRODUCT_PACKAGING) {
     const slug = sanitizeId(pk.slug);
-    if (!overwriteExisting && existingPkgIds.has(slug)) continue;
+    if (!overwriteExisting && existingPkgIds.has(slug)) {
+      const existingData = existingPkgDocsById.get(slug);
+      const rawImgs = Array.isArray(existingData?.images) ? existingData.images : [];
+      const hasLegacyStockOnly =
+        rawImgs.length > 0 &&
+        rawImgs.every((entry) => {
+          const obj = (entry && typeof entry === 'object' ? entry : {}) as Record<string, unknown>;
+          return LEGACY_SHARED_PACKAGING_IMAGES.has(String(obj.url || ''));
+        });
+      if (hasLegacyStockOnly) {
+        ops.push({
+          ref: doc(db, 'productPackaging', slug),
+          data: { images: [], updatedAt: serverTimestamp() },
+          merge: true,
+        });
+        packagingSynced += 1;
+      }
+      continue;
+    }
     ops.push({
       ref: doc(db, 'productPackaging', slug),
       data: {

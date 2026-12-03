@@ -46,6 +46,7 @@ import {
 } from '../seed/catalog/index';
 import {
   commitChunkedBatchWrites,
+  LEGACY_SHARED_PACKAGING_IMAGES,
   mapDocToProductPackaging,
   mapDocToShippingMethod,
   mapDocToShippingRate,
@@ -179,7 +180,9 @@ export function mapDocToProduct(slug: string, raw: Record<string, unknown>, idx:
   const grades = Array.isArray(raw.grades) ? raw.grades.map(String) : [];
   const packaging = Array.isArray(raw.packagingOptions) ? raw.packagingOptions.map(String) : [];
   const applications = Array.isArray(raw.applications) ? raw.applications.map(String) : [];
-  const gallery = Array.isArray(raw.gallery) ? raw.gallery.map(String) : [];
+  const gallery = Array.isArray(raw.gallery)
+    ? raw.gallery.map(String).filter((url) => Boolean(url) && !LEGACY_SHARED_PACKAGING_IMAGES.has(url))
+    : [];
   const specsRaw = Array.isArray(raw.specifications) ? raw.specifications : [];
   const specifications: ProductSpecItem[] = specsRaw.map((s) => {
     const obj = (s && typeof s === 'object' ? s : {}) as Record<string, unknown>;

@@ -143,13 +143,7 @@ export function buildLampPackagings(productSlug: string, defaultUnitKg = 3.0): P
       weightKg: safeKg + 0.35,
       dimensions: '210 × 210 × 310 mm',
       description: 'Double shrink-wrapped lamp crystal nestled in custom shock-absorbent EPE foam with cord & spare bulb compartment.',
-      images: [
-        {
-          view: 'front',
-          url: PKG_IMAGES.lampFoamBox,
-          alt: `${productSlug} EPE Foam Protective Retail Lamp Box`,
-        },
-      ],
+      images: [],
       moq: 200,
       moqUnit: 'lamps',
       moqBySize: [
@@ -330,13 +324,7 @@ export function buildTileBrickPackagings(productSlug: string, defaultBundleKg = 
       weightKg: defaultBundleKg,
       dimensions: '220 × 220 × 260 mm',
       description: 'Ready-to-carry installer packs keeping precision diamond-sawed brick edges completely chip-free.',
-      images: [
-        {
-          view: 'front',
-          url: PKG_IMAGES.tileCrate,
-          alt: `${productSlug} Crated Tile & Brick Bundles`,
-        },
-      ],
+      images: [],
       moq: 40,
       moqUnit: 'bundles',
       moqBySize: [{ sizeLabel: bundleLabel, moq: 40, weightKg: defaultBundleKg }],
@@ -358,13 +346,7 @@ export function buildTileBrickPackagings(productSlug: string, defaultBundleKg = 
       weightKg: 1000,
       dimensions: '1,100 × 1,100 × 900 mm',
       description: 'Forklift-ready architectural stone export crate preventing shifting on ocean freight.',
-      images: [
-        {
-          view: 'front',
-          url: PKG_IMAGES.tileCrate,
-          alt: `${productSlug} ISPM-15 Wooden Pallet Crate`,
-        },
-      ],
+      images: [],
       moq: 1,
       moqUnit: 'crates',
       moqBySize: [
@@ -444,15 +426,7 @@ export function buildBathSpaPackagings(productSlug: string, isSolidStone = false
       weightKg: isSolidStone ? 0.25 : 0.5,
       dimensions: '150 × 220 × 80 mm',
       description: 'Luxury spa aesthetic keeping essential botanical oils and bath crystals aromatic and clump-free.',
-      images: isSolidStone
-        ? []
-        : [
-            {
-              view: 'front',
-              url: PKG_IMAGES.bathSpaSet,
-              alt: `${productSlug} Frosted Bath Jar & Spa Pouch`,
-            },
-          ],
+      images: [],
       moq: 500,
       moqUnit: isSolidStone ? 'pieces' : 'jars / pouches',
       moqBySize: isSolidStone
@@ -483,13 +457,7 @@ export function buildBathSpaPackagings(productSlug: string, isSolidStone = false
       weightKg: 25,
       dimensions: '760 × 480 × 120 mm',
       description: 'Direct bulk refill format for five-star resort hydrotherapy pools, salons, and private-label fillers.',
-      images: [
-        {
-          view: 'front',
-          url: PKG_IMAGES.bulk25kg,
-          alt: `${productSlug} 25 kg Bulk Export Sack`,
-        },
-      ],
+      images: [],
       moq: 10,
       moqUnit: 'bags',
       moqBySize: [
@@ -570,13 +538,7 @@ export function buildAnimalLickPackagings(productSlug: string, defaultUnitKg = 3
       weightKg: defaultUnitKg + 0.05,
       dimensions: '180 × 150 × 120 mm',
       description: 'Weather-tight individual pasture pack ready for equestrian tack stores and farm retail shelves.',
-      images: [
-        {
-          view: 'front',
-          url: PKG_IMAGES.animalLickShrink,
-          alt: `${productSlug} Shrink-Wrapped Animal Salt Lick Block with Rope`,
-        },
-      ],
+      images: [],
       moq: 250,
       moqUnit: 'blocks',
       moqBySize: [{ sizeLabel: unitLabel, moq: 250, weightKg: defaultUnitKg + 0.05 }],
@@ -598,13 +560,7 @@ export function buildAnimalLickPackagings(productSlug: string, defaultUnitKg = 3
       weightKg: Math.max(10, defaultUnitKg * 4),
       dimensions: '400 × 300 × 220 mm',
       description: 'Wholesale agri-supply export carton optimized for feed warehouses and rural distributors.',
-      images: [
-        {
-          view: 'front',
-          url: PKG_IMAGES.animalLickShrink,
-          alt: `${productSlug} Livestock Salt Lick Block`,
-        },
-      ],
+      images: [],
       moq: 10,
       moqUnit: 'cartons',
       moqBySize: [
@@ -634,13 +590,7 @@ export function buildIndustrialPackagings(productSlug: string): ProductPackaging
       weightKg: 25,
       dimensions: '760 × 480 × 120 mm',
       description: 'Export standard 25 kg sack engineered for palletized or loose container stuffing (up to 1,040 bags / 20ft FCL).',
-      images: [
-        {
-          view: 'front',
-          url: PKG_IMAGES.bulk25kg,
-          alt: `${productSlug} 25 kg PP Woven Bag`,
-        },
-      ],
+      images: [],
       moq: 40,
       moqUnit: 'bags',
       moqBySize: [{ sizeLabel: '25 kg', moq: 40, weightKg: 25 }],
@@ -662,13 +612,7 @@ export function buildIndustrialPackagings(productSlug: string): ProductPackaging
       weightKg: 50,
       dimensions: '920 × 560 × 150 mm',
       description: 'Cost-optimized 50 kg commercial sack for water treatment plants, tanneries, and municipal tenders.',
-      images: [
-        {
-          view: 'front',
-          url: PKG_IMAGES.bulk25kg,
-          alt: `${productSlug} 50 kg Export Sack`,
-        },
-      ],
+      images: [],
       moq: 20,
       moqUnit: 'bags',
       moqBySize: [{ sizeLabel: '50 kg', moq: 20, weightKg: 50 }],
@@ -690,13 +634,7 @@ export function buildIndustrialPackagings(productSlug: string): ProductPackaging
       weightKg: 1000,
       dimensions: '950 × 950 × 1,250 mm',
       description: 'Industrial bulk super sack for continuous conveyor hoppers and automated brine tanks.',
-      images: [
-        {
-          view: 'front',
-          url: PKG_IMAGES.fibcJumbo,
-          alt: `${productSlug} 1,000 kg FIBC Jumbo Super Sack`,
-        },
-      ],
+      images: [],
       moq: 10,
       moqUnit: 'totes',
       moqBySize: [

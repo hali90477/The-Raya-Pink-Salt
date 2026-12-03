@@ -10,6 +10,11 @@ import {
   REQUIRED_CATEGORY_COUNTS,
 } from './catalog/index';
 import { CAT_IMAGES } from './catalog/catalogHelpers';
+import {
+  buildStandardPackagingsForProduct,
+  LEGACY_SHARED_PACKAGING_IMAGES,
+  mapDocToProductPackaging,
+} from '../services/edibleBackend';
 
 test('default catalog contains all 10 active categories with distinct imagery', () => {
   assert.equal(DEFAULT_CATEGORIES.length, 10);
@@ -119,4 +124,63 @@ test('every one of all 109 products has valid packaging rules and existing image
     const count = packagingByProduct.get(entry.product.slug) || 0;
     assert.ok(count >= 1, `Product ${entry.product.slug} (${entry.product.sku}) has zero active packagings`);
   }
+});
+
+test('all 109 products and all 15 edible SKUs use completely isolated packaging image slots (zero shared stock pkg_* photos)', () => {
+  const edibleProducts = ALL_CATALOG_PRODUCTS.filter(
+    (entry) => entry.product.category_slug === 'edible-himalayan-pink-salt'
+  );
+  assert.equal(edibleProducts.length, 15, 'Expected all 15 Edible Himalayan Pink Salt products');
+
+  for (const entry of ALL_CATALOG_PRODUCTS) {
+    for (const url of entry.gallery) {
+      assert.ok(
+        !LEGACY_SHARED_PACKAGING_IMAGES.has(url),
+        `Product gallery on ${entry.product.slug} must not reuse shared stock packaging photo: ${url}`
+      );
+    }
+  }
+
+  for (const pk of ALL_PRODUCT_PACKAGING) {
+    assert.equal(
+      pk.images.length,
+      0,
+      `Seed packaging ${pk.slug} for ${pk.productSlug} must initialize empty so admin uploads per product stay independent`
+    );
+    assert.ok(
+      pk.slug.startsWith(pk.productSlug),
+      `Packaging slug ${pk.slug} must be namespaced to product ${pk.productSlug}`
+    );
+  }
+
+  for (const edible of edibleProducts) {
+    const pkgs = ALL_PRODUCT_PACKAGING.filter((p) => p.productSlug === edible.product.slug);
+    assert.ok(pkgs.length >= 8, `Expected dedicated packaging set on edible product ${edible.product.slug}`);
+  }
+});
+
+test('mapDocToProductPackaging strips legacy shared stock URLs while preserving per-product uploaded photos', () => {
+  const mappedLegacy = mapDocToProductPackaging(
+    'himalayan-pink-salt-extra-fine-standup-zipper-pouch',
+    {
+      slug: 'himalayan-pink-salt-extra-fine-standup-zipper-pouch',
+      productSlug: 'himalayan-pink-salt-extra-fine',
+      name: 'Stand-up Zipper Pouch',
+      images: [
+        { view: 'front', url: '/src/assets/images/pkg_standup_pouch_1796272075648.jpg', alt: 'Legacy' },
+        { view: 'back', url: 'data:image/jpeg;base64,/9j/4AAQSkZJRg==', alt: 'Custom Back' },
+        { view: 'side', url: 'https://cdn.example.com/extra-fine-side.jpg', alt: 'Custom Side' },
+      ],
+    },
+    0
+  );
+
+  assert.equal(mappedLegacy.images.length, 2);
+  assert.equal(mappedLegacy.images.some((i) => i.url.includes('pkg_standup_pouch')), false);
+  assert.equal(mappedLegacy.images[0].view, 'back');
+  assert.equal(mappedLegacy.images[1].view, 'side');
+
+  const customPkgs = buildStandardPackagingsForProduct('my-custom-pink-salt', 'edible-himalayan-pink-salt');
+  assert.ok(customPkgs.length >= 9);
+  assert.ok(customPkgs.every((pk) => pk.productSlug === 'my-custom-pink-salt' && pk.images.length === 0));
 });

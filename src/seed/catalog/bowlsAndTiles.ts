@@ -4,7 +4,6 @@ import {
   buildCatalogEntry,
   buildTileBrickPackagings,
   CAT_IMAGES,
-  PKG_IMAGES,
   type CatalogProductDetail,
 } from './catalogHelpers';
 
@@ -347,7 +346,7 @@ export const TILES_BRICKS_PRODUCTS: CatalogProductDetail[] = TILE_CONFIGS.map((c
     applications: ['Halotherapy salt caves & wellness clinics', 'Infrared & Finnish sauna feature walls', 'Steakhouse dry-aging beef lockers', 'Illuminated hotel & spa bar facades'],
     moq: '1 Wooden Crate (~1,000 kg / ~20 m²) or 40 Contractor Bundles',
     primaryImage: CAT_IMAGES.tilesBricks,
-    gallery: [CAT_IMAGES.tilesBricks, PKG_IMAGES.tileCrate, CAT_IMAGES.mineBulk],
+    gallery: [CAT_IMAGES.tilesBricks, CAT_IMAGES.mineBulk],
     seoTitle: `${cfg.name} Manufacturer Pakistan | THE RAYA`,
     seoDescription: `${cfg.short} Precision ±1mm architectural cut delivered globally in ISPM-15 wooden crates.`,
     seoKeywords: `himalayan salt bricks, backlit salt tiles, halotherapy salt wall exporter, ${cfg.sku.toLowerCase()}`,

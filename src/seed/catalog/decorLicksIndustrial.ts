@@ -5,7 +5,6 @@ import {
   buildDecorPackagings,
   buildIndustrialPackagings,
   CAT_IMAGES,
-  PKG_IMAGES,
   type CatalogProductDetail,
 } from './catalogHelpers';
 
@@ -314,7 +313,7 @@ export const ANIMAL_LICKS_PRODUCTS: CatalogProductDetail[] = LICK_CONFIGS.map((c
     applications: [`Mineral hydration for ${cfg.species}`, 'Equestrian saddlery & tack retail stores', 'Agricultural & livestock feed distributors', 'Wildlife reserve mineral plots'],
     moq: '250 Blocks / 1 Pallet (~1,000 kg Bulk)',
     primaryImage: CAT_IMAGES.animalLicks,
-    gallery: [CAT_IMAGES.animalLicks, PKG_IMAGES.animalLickShrink, CAT_IMAGES.mineBulk],
+    gallery: [CAT_IMAGES.animalLicks, CAT_IMAGES.mineBulk],
     seoTitle: `${cfg.name} Wholesale Exporter | THE RAYA`,
     seoDescription: `${cfg.short} Supplied with braided hanging rope and shrink wrap from Pakistan.`,
     seoKeywords: `animal salt lick wholesale, horse salt lick pakistan, livestock mineral lick, ${cfg.sku.toLowerCase()}`,
@@ -503,7 +502,7 @@ export const INDUSTRIAL_BULK_PRODUCTS: CatalogProductDetail[] = INDUSTRIAL_CONFI
     applications: ['Water softening & boiler regeneration', 'Chlor-alkali & chemical brine processing', 'Road de-icing & hide curing tanneries', 'Offshore milling & feed pre-mixes'],
     moq: '20 Bags × 50 kg (1 MT) / 10 FIBC Totes / 20ft FCL (25 MT)',
     primaryImage: cfg.image,
-    gallery: [cfg.image, PKG_IMAGES.fibcJumbo, PKG_IMAGES.bulk25kg],
+    gallery: [cfg.image, CAT_IMAGES.mineBulk],
     seoTitle: `${cfg.name} Bulk Supplier | THE RAYA`,
     seoDescription: `${cfg.short} Exported in 25 kg, 50 kg sacks & 1,000 kg FIBC jumbo totes from Pakistan.`,
     seoKeywords: `industrial rock salt exporter, bulk water softener salt, fibc jumbo bag salt pakistan, ${cfg.sku.toLowerCase()}`,

@@ -117,7 +117,7 @@ export const EDIBLE_HIMALAYAN_PRODUCTS: EdibleProductDetail[] = [
       quote_count: 0,
       sort_order: 1,
     },
-    gallery: [IMG_EDIBLE_EXTRA_FINE, IMG_PKG_STANDUP_POUCH, IMG_PKG_BULK_25KG],
+    gallery: [IMG_EDIBLE_EXTRA_FINE],
     specifications: [
       { spec_key: 'Mesh Classification', spec_value: '100 Mesh (0.10 – 0.30)', unit: 'mm' },
       { spec_key: 'Bulk Density', spec_value: '1.18 – 1.24', unit: 'g/cm³' },
@@ -203,7 +203,7 @@ export const EDIBLE_HIMALAYAN_PRODUCTS: EdibleProductDetail[] = [
       quote_count: 0,
       sort_order: 2,
     },
-    gallery: [IMG_EDIBLE_FINE, IMG_PKG_GLASS_JAR, IMG_PKG_STANDUP_POUCH],
+    gallery: [IMG_EDIBLE_FINE],
     specifications: [
       { spec_key: 'Mesh Size', spec_value: '20 – 50 Mesh (0.30 – 0.80)', unit: 'mm' },
       { spec_key: 'Drying Method', spec_value: 'Stainless Fluid-Bed Kiln Dried', unit: 'Thermal' },
@@ -289,7 +289,7 @@ export const EDIBLE_HIMALAYAN_PRODUCTS: EdibleProductDetail[] = [
       quote_count: 0,
       sort_order: 3,
     },
-    gallery: [IMG_EDIBLE_COARSE, IMG_PKG_GLASS_JAR, IMG_PKG_BULK_25KG],
+    gallery: [IMG_EDIBLE_COARSE],
     specifications: [
       { spec_key: 'Crystal Granulation', spec_value: '2.0 – 4.0', unit: 'mm' },
       { spec_key: 'Grinder Jam Tolerance', spec_value: '< 1.0% Oversize (>4.5 mm)', unit: 'QC' },
@@ -373,7 +373,7 @@ export const EDIBLE_HIMALAYAN_PRODUCTS: EdibleProductDetail[] = [
       quote_count: 0,
       sort_order: 4,
     },
-    gallery: [IMG_EDIBLE_HERBS, IMG_PKG_GLASS_JAR, IMG_PKG_STANDUP_POUCH],
+    gallery: [IMG_EDIBLE_HERBS],
     specifications: [
       { spec_key: 'Base Salt Purity', spec_value: '78 – 92% Himalayan Pink + Culinary Botanicals', unit: 'Blend' },
       { spec_key: 'Smoke Method (Smoked SKU)', spec_value: 'Cold Beech / Hickory Wood Smoke', unit: 'Natural' },
@@ -458,7 +458,7 @@ export const EDIBLE_HIMALAYAN_PRODUCTS: EdibleProductDetail[] = [
       quote_count: 0,
       sort_order: 5,
     },
-    gallery: [IMG_EDIBLE_CHUNKS, IMG_PKG_GLASS_JAR, IMG_PKG_BULK_25KG],
+    gallery: [IMG_EDIBLE_CHUNKS],
     specifications: [
       { spec_key: 'Chunk Diameter', spec_value: '20 – 50', unit: 'mm' },
       { spec_key: 'Washing Treatment', spec_value: 'Food-Grade Brine Washed & Air Dried', unit: 'Hygienic' },
@@ -542,7 +542,7 @@ export const EDIBLE_HIMALAYAN_PRODUCTS: EdibleProductDetail[] = [
       quote_count: 0,
       sort_order: 6,
     },
-    gallery: [IMG_EDIBLE_HERO, IMG_PKG_BULK_25KG, IMG_PKG_STANDUP_POUCH],
+    gallery: [IMG_EDIBLE_HERO],
     specifications: [
       { spec_key: 'Color Tone', spec_value: 'Glacial Translucent White', unit: 'Optical' },
       { spec_key: 'Bleaching Chemicals', spec_value: 'Zero (Natural Vein Cut)', unit: 'Clean' },
@@ -625,7 +625,7 @@ export const EDIBLE_HIMALAYAN_PRODUCTS: EdibleProductDetail[] = [
       quote_count: 0,
       sort_order: 7,
     },
-    gallery: [IMG_EDIBLE_FINE, IMG_PKG_STANDUP_POUCH, IMG_PKG_BULK_25KG],
+    gallery: [IMG_EDIBLE_FINE],
     specifications: [
       { spec_key: 'Particle Diameter', spec_value: '1.0 – 2.0', unit: 'mm' },
       { spec_key: 'Moisture Limit', spec_value: '< 0.20', unit: '%' },
@@ -706,7 +706,7 @@ export const EDIBLE_HIMALAYAN_PRODUCTS: EdibleProductDetail[] = [
       quote_count: 0,
       sort_order: 8,
     },
-    gallery: [IMG_EDIBLE_EXTRA_FINE, IMG_PKG_BULK_25KG, IMG_PKG_FIBC],
+    gallery: [IMG_EDIBLE_EXTRA_FINE],
     specifications: [
       { spec_key: 'Mesh Grade', spec_value: '60 – 80 Mesh (0.18 – 0.25)', unit: 'mm' },
       { spec_key: 'NaCl Purity', spec_value: '97.5 – 98.6', unit: '%' },
@@ -787,7 +787,7 @@ export const EDIBLE_HIMALAYAN_PRODUCTS: EdibleProductDetail[] = [
       quote_count: 0,
       sort_order: 9,
     },
-    gallery: [IMG_EDIBLE_CHUNKS, IMG_PKG_STANDUP_POUCH, IMG_PKG_GLASS_JAR],
+    gallery: [IMG_EDIBLE_CHUNKS],
     specifications: [
       { spec_key: 'Form Options', spec_value: 'Powder (100 Mesh) & Rock Chunks', unit: 'Multi' },
       { spec_key: 'Color', spec_value: 'Dark Aubergine (Crystal) / Dusty Rose-Plum (Milled)', unit: 'Natural' },
@@ -867,7 +867,7 @@ export const EDIBLE_HIMALAYAN_PRODUCTS: EdibleProductDetail[] = [
       quote_count: 0,
       sort_order: 10,
     },
-    gallery: [IMG_EDIBLE_COARSE, IMG_PKG_GLASS_JAR, IMG_PKG_BULK_25KG],
+    gallery: [IMG_EDIBLE_COARSE],
     specifications: [
       { spec_key: 'Crystal Cut', spec_value: '3.0 – 5.0', unit: 'mm' },
       { spec_key: 'Hue Selection', spec_value: 'Hand & Optical Sorted Deep Rose Vein', unit: 'Visual' },
@@ -947,7 +947,7 @@ export const EDIBLE_HIMALAYAN_PRODUCTS: EdibleProductDetail[] = [
       quote_count: 0,
       sort_order: 11,
     },
-    gallery: [IMG_EDIBLE_HERBS, IMG_PKG_GLASS_JAR, IMG_PKG_STANDUP_POUCH],
+    gallery: [IMG_EDIBLE_HERBS],
     specifications: [
       { spec_key: 'Salt Share', spec_value: '76% Himalayan Pink + 24% Spices', unit: 'Ratio' },
       { spec_key: 'Synthetic Dyes / MSG', spec_value: 'Zero Added', unit: 'Clean' },
@@ -1027,7 +1027,7 @@ export const EDIBLE_HIMALAYAN_PRODUCTS: EdibleProductDetail[] = [
       quote_count: 0,
       sort_order: 12,
     },
-    gallery: [IMG_EDIBLE_HERBS, IMG_PKG_STANDUP_POUCH, IMG_PKG_GLASS_JAR],
+    gallery: [IMG_EDIBLE_HERBS],
     specifications: [
       { spec_key: 'Blend Purity', spec_value: '82% Salt + 18% Whole Botanicals', unit: 'Weight' },
       { spec_key: 'Pepper Cut', spec_value: '10–14 Mesh Cracked Black Pepper', unit: 'Botanical' },
@@ -1107,7 +1107,7 @@ export const EDIBLE_HIMALAYAN_PRODUCTS: EdibleProductDetail[] = [
       quote_count: 0,
       sort_order: 13,
     },
-    gallery: [IMG_EDIBLE_FINE, IMG_PKG_GLASS_JAR, IMG_PKG_STANDUP_POUCH],
+    gallery: [IMG_EDIBLE_FINE],
     specifications: [
       { spec_key: 'Crystal Geometry', spec_value: 'Thin Flat & Pyramid Brine Flakes', unit: 'Shape' },
       { spec_key: 'Apparent Density', spec_value: '0.62 – 0.74 (Lightweight Crunchy)', unit: 'g/cm³' },
@@ -1189,7 +1189,7 @@ export const EDIBLE_HIMALAYAN_PRODUCTS: EdibleProductDetail[] = [
       quote_count: 0,
       sort_order: 14,
     },
-    gallery: [IMG_EDIBLE_FINE, IMG_PKG_STANDUP_POUCH, IMG_PKG_BULK_25KG],
+    gallery: [IMG_EDIBLE_FINE],
     specifications: [
       { spec_key: 'Mesh Fraction', spec_value: '20 – 50 Mesh (0.30 – 0.80)', unit: 'mm' },
       { spec_key: 'Iodine Fortification', spec_value: '15 – 40 ppm (Potassium Iodate)', unit: 'Custom' },
@@ -1219,13 +1219,7 @@ export function createPackagingForEdibleProduct(
       weightKg: 0.5,
       dimensions: '160 × 230 + 90 mm bottom gusset',
       description: 'Tear-notch resealable zipper pouch preventing ambient kitchen humidity ingress.',
-      images: [
-        {
-          view: 'front',
-          url: IMG_PKG_STANDUP_POUCH,
-          alt: `${productSlug} Stand-up Zipper Pouch Front View`,
-        },
-      ],
+      images: [],
       moq: 500,
       moqUnit: 'packets',
       moqBySize: [
@@ -1255,13 +1249,7 @@ export function createPackagingForEdibleProduct(
       weightKg: 0.5,
       dimensions: '160 × 230 + 90 mm',
       description: 'Organic earth-tone kraft aesthetic ideal for natural grocers and eco-conscious spice lines.',
-      images: [
-        {
-          view: 'front',
-          url: IMG_PKG_STANDUP_POUCH,
-          alt: `${productSlug} Kraft Paper Pouch Front View`,
-        },
-      ],
+      images: [],
       moq: 500,
       moqUnit: 'packets',
       moqBySize: [
@@ -1290,13 +1278,7 @@ export function createPackagingForEdibleProduct(
       weightKg: 0.4,
       dimensions: '150 × 220 + 80 mm',
       description: 'Velvet-touch luxury retail pouch engineered for metallic foil stamping and specialty boutiques.',
-      images: [
-        {
-          view: 'front',
-          url: IMG_PKG_STANDUP_POUCH,
-          alt: `${productSlug} Premium Matte Pouch Front View`,
-        },
-      ],
+      images: [],
       moq: 500,
       moqUnit: 'packets',
       moqBySize: [
@@ -1325,13 +1307,7 @@ export function createPackagingForEdibleProduct(
       weightKg: opts.isChunks ? 0.5 : 0.45,
       dimensions: '75 × 75 × 140 mm',
       description: 'Countertop glass display jar with induction inner freshness liner and optional acacia wood lid.',
-      images: [
-        {
-          view: 'front',
-          url: IMG_PKG_GLASS_JAR,
-          alt: `${productSlug} Clear Glass Jar Front View`,
-        },
-      ],
+      images: [],
       moq: 500,
       moqUnit: 'jars',
       moqBySize: opts.isChunks
@@ -1368,13 +1344,7 @@ export function createPackagingForEdibleProduct(
       weightKg: 0.2,
       dimensions: '52 × 52 × 135 mm',
       description: 'Ready-for-table cylindrical shaker bottle fitted with dual-pour sifter cap.',
-      images: [
-        {
-          view: 'front',
-          url: IMG_PKG_GLASS_JAR,
-          alt: `${productSlug} Salt Shaker Bottle Front View`,
-        },
-      ],
+      images: [],
       moq: 500,
       moqUnit: 'bottles',
       moqBySize: [
@@ -1468,13 +1438,7 @@ export function createPackagingForEdibleProduct(
       weightKg: 25,
       dimensions: '760 × 480 × 120 mm',
       description: 'Global standard 25 kg industrial/wholesale export sack suitable for stacking 40 bags per 1,000 kg pallet.',
-      images: [
-        {
-          view: 'front',
-          url: IMG_PKG_BULK_25KG,
-          alt: `${productSlug} 25 kg Bulk Export Bag Front View`,
-        },
-      ],
+      images: [],
       moq: 10,
       moqUnit: 'bags',
       moqBySize: [{ sizeLabel: '25 kg', moq: 10, weightKg: 25 }],
@@ -1500,13 +1464,7 @@ export function createPackagingForEdibleProduct(
       weightKg: 50,
       dimensions: '920 × 560 × 150 mm',
       description: 'High-capacity 50 kg commercial wholesale sack maximizing sea container payload.',
-      images: [
-        {
-          view: 'front',
-          url: IMG_PKG_BULK_25KG,
-          alt: `${productSlug} 50 kg Bulk Export Bag Front View`,
-        },
-      ],
+      images: [],
       moq: 10,
       moqUnit: 'bags',
       moqBySize: [{ sizeLabel: '50 kg', moq: 10, weightKg: 50 }],
@@ -1534,13 +1492,7 @@ export function createPackagingForEdibleProduct(
       weightKg: 1000,
       dimensions: '950 × 950 × 1,250 mm',
       description: 'Forklift-ready 1-Metric-Ton FIBC super sack engineered for automated hopper feeding in food plants.',
-      images: [
-        {
-          view: 'front',
-          url: IMG_PKG_FIBC,
-          alt: `${productSlug} 1,000 kg FIBC Jumbo Tote Front View`,
-        },
-      ],
+      images: [],
       moq: 10,
       moqUnit: 'totes',
       moqBySize: [{ sizeLabel: '1,000 kg (1 MT)', moq: 10, weightKg: 1000 }],
